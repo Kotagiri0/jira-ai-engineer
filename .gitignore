@@ -1,0 +1,7 @@
+node_modules/
+var/
+.work/
+.npm-cache/
+config/local.json
+*.log
+.DS_Store

@@ -1,0 +1,31 @@
+{
+  "plan": {
+    "summary": "Ignore a function that is used as the condition.",
+    "files": [
+      "lib/rules/prefer-arrow-callback.js"
+    ],
+    "steps": [
+      "Ignore a function that is used as the condition."
+    ],
+    "checks": [
+      {
+        "criterion": "`foo(function() {} ? a : b);` produces no prefer-arrow-callback report.",
+        "check": "regression"
+      },
+      {
+        "criterion": "A function expression in the consequent or alternate of a conditional is still reported and can be fixed.",
+        "check": "regression"
+      },
+      {
+        "criterion": "`--fix-dry-run` never returns output that fails to parse for any conditional test case.",
+        "check": "regression"
+      },
+      {
+        "criterion": "Existing callbacks passed directly, through logical expressions, or through .bind(this) keep their current behavior.",
+        "check": "regression"
+      }
+    ]
+  },
+  "patch": "diff --git a/lib/rules/prefer-arrow-callback.js b/lib/rules/prefer-arrow-callback.js\n--- a/lib/rules/prefer-arrow-callback.js\n+++ b/lib/rules/prefer-arrow-callback.js\n@@ -83,7 +83,11 @@\n \n \t\t\tcase \"LogicalExpression\":\n \t\t\tcase \"ChainExpression\":\n+\t\t\t\tbreak;\n \t\t\tcase \"ConditionalExpression\":\n+\t\t\t\tif (parent.test === currentNode) {\n+\t\t\t\t\treturn retv;\n+\t\t\t\t}\n \t\t\t\tbreak;\n \n \t\t\t// Checks whether the parent node is `.bind(this)` call.\n",
+  "patch_summary": "Ignore a function that is used as the condition."
+}

@@ -1,0 +1,31 @@
+{
+  "plan": {
+    "summary": "Autofix only operands with the same known type.",
+    "files": [
+      "lib/rules/eqeqeq.js"
+    ],
+    "steps": [
+      "Autofix only operands with the same known type."
+    ],
+    "checks": [
+      {
+        "criterion": "`typeof a == b` is reported but has no autofix; it offers the replaceOperator suggestion.",
+        "check": "regression"
+      },
+      {
+        "criterion": "`--fix` does not rewrite `typeof a == b`, so runtime behavior is unchanged.",
+        "check": "regression"
+      },
+      {
+        "criterion": "`typeof a == \"number\"` and `typeof a == typeof b` still autofix to strict equality.",
+        "check": "regression"
+      },
+      {
+        "criterion": "Comparisons of two literals of the same type, such as `true == true`, still autofix, and existing eqeqeq behavior is unchanged.",
+        "check": "regression"
+      }
+    ]
+  },
+  "patch": "diff --git a/lib/rules/eqeqeq.js b/lib/rules/eqeqeq.js\n--- a/lib/rules/eqeqeq.js\n+++ b/lib/rules/eqeqeq.js\n@@ -169,7 +169,10 @@\n \t\t\t\tdata: { expectedOperator, actualOperator: node.operator },\n \t\t\t};\n \n-\t\t\tif (isTypeOfBinary(node) || areLiteralsAndSameType(node)) {\n+\t\t\tconst leftType = isTypeOf(node.left) ? \"string\" : getLiteralType(node.left);\n+\t\t\tconst rightType = isTypeOf(node.right) ? \"string\" : getLiteralType(node.right);\n+\n+\t\t\tif (leftType !== null && leftType === rightType) {\n \t\t\t\tcontext.report({\n \t\t\t\t\t...commonReportParams,\n \t\t\t\t\tfix(fixer) {\n",
+  "patch_summary": "Autofix only operands with the same known type."
+}

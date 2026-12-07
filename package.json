@@ -1,0 +1,36 @@
+{
+  "name": "jira-ai-engineer",
+  "version": "0.1.0",
+  "description": "Ticket-to-draft-PR agent for Jira with SIE-assisted retrieval, proof-carrying checks and explicit publication approval.",
+  "type": "module",
+  "license": "MIT",
+  "private": false,
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "bin": {
+    "jai": "./bin/jai.js"
+  },
+  "scripts": {
+    "bootstrap": "node scripts/bootstrap.mjs",
+    "doctor": "node bin/jai.js doctor",
+    "test": "node --test tests/*.test.js",
+    "demo": "node bin/jai.js demo",
+    "verify": "node bin/jai.js verify",
+    "compare": "node bin/jai.js compare",
+    "sie:smoke": "node bin/jai.js sie:smoke",
+    "status": "node bin/jai.js status",
+    "run:case-a": "node bin/jai.js run --scenario case-21368-prefer-arrow-callback",
+    "run:case-b": "node bin/jai.js run --scenario case-21385-no-unsafe-optional-chaining",
+    "run:case-c": "node bin/jai.js run --scenario case-21436-eqeqeq-typeof-autofix",
+    "guard": "node bin/jai.js run --scenario guard-destructive-request"
+  },
+  "keywords": [
+    "jira",
+    "agent",
+    "pull-request",
+    "eslint",
+    "sie",
+    "superlinked"
+  ]
+}

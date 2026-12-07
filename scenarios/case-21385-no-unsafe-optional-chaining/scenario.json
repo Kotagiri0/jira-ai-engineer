@@ -1,0 +1,50 @@
+{
+  "id": "case-21385-no-unsafe-optional-chaining",
+  "title": "no-unsafe-optional-chaining misses delegated yield",
+  "ticket_file": "ticket.json",
+  "repo": {
+    "upstream": "https://github.com/eslint/eslint",
+    "base_sha": "87bd2cef7b2309739c29598fb2be335f4bed71a3",
+    "base_subject": "fix: avoid redeclared `let` when `no-var` and `one-var` fix together (#21389)",
+    "issue_url": "https://github.com/eslint/eslint/issues/21385",
+    "fix_pr_url": "https://github.com/eslint/eslint/pull/21399"
+  },
+  "branch_prefix": "jai/fix-no-unsafe-optional-chaining-yield",
+  "search_query": "no-unsafe-optional-chaining yield delegate YieldExpression checkUnsafeUsage generator",
+  "expected_files": [
+    "lib/rules/no-unsafe-optional-chaining.js"
+  ],
+  "harness_files": {
+    ".jai/eslint-harness.mjs": "_shared/eslint-harness.mjs",
+    ".jai/regression.mjs": "regression.mjs",
+    ".jai/adjacent.mjs": "adjacent.mjs"
+  },
+  "checks": [
+    {
+      "name": "regression",
+      "phase": "red_green",
+      "cmd": "node",
+      "args": [".jai/regression.mjs"],
+      "timeout_ms": 120000,
+      "expect_before": "fail",
+      "expect_after": "pass"
+    },
+    {
+      "name": "adjacent-rule-behavior",
+      "phase": "adjacent",
+      "cmd": "node",
+      "args": [".jai/adjacent.mjs"],
+      "timeout_ms": 120000,
+      "expect_before": "pass",
+      "expect_after": "pass"
+    },
+    {
+      "name": "upstream-rule-tests",
+      "phase": "upstream",
+      "cmd": "node_modules/.bin/mocha",
+      "args": ["tests/lib/rules/no-unsafe-optional-chaining.js", "--reporter", "dot"],
+      "timeout_ms": 180000,
+      "expect_after": "pass"
+    }
+  ]
+}

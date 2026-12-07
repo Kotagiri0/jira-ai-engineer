@@ -1,0 +1,20 @@
+{
+  "key": "ESLINT-21368",
+  "title": "[prefer-arrow-callback] function used as a conditional test is reported and the autofix produces invalid JavaScript",
+  "description": "The prefer-arrow-callback rule reports a function expression that appears only as the test operand of a conditional expression. Such a function can never be the value passed to the enclosing call, so it is not a callback. Worse, running --fix-dry-run on `foo(function() {} ? a : b);` rewrites it to `foo(() => {} ? a : b);`, which no longer parses. Functions in the consequent and alternate are still callbacks of the enclosing call and must keep being reported and fixed. Fix the rule so the false positive and the invalid autofix disappear without changing the existing callback behavior.",
+  "acceptance_criteria": [
+    "`foo(function() {} ? a : b);` produces no prefer-arrow-callback report.",
+    "A function expression in the consequent or alternate of a conditional is still reported and can be fixed.",
+    "`--fix-dry-run` never returns output that fails to parse for any conditional test case.",
+    "Existing callbacks passed directly, through logical expressions, or through .bind(this) keep their current behavior."
+  ],
+  "project": "ESLint core rules",
+  "source_url": "https://github.com/eslint/eslint/issues/21368",
+  "labels": ["bug", "rule:prefer-arrow-callback", "autofix"],
+  "reporter": "public issue",
+  "created_at": "2026-09-30T02:02:21Z",
+  "repo": {
+    "upstream": "https://github.com/eslint/eslint",
+    "base_sha": "bbff86c41521cc435e20754e26007f657a843038"
+  }
+}

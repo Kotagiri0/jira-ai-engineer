@@ -1,0 +1,20 @@
+{
+  "key": "ESLINT-21385",
+  "title": "[no-unsafe-optional-chaining] optional chain passed to delegated yield is not reported",
+  "description": "The no-unsafe-optional-chaining rule does not inspect the argument of a delegated yield (`yield*`). If the optional chain short-circuits, the delegated yield receives undefined and throws a TypeError at runtime. For example, `function* gen(obj) { yield* obj?.items; }` currently produces no diagnostic. Plain `yield obj?.items` is safe because yielding undefined is legal, and `yield* (obj?.items ?? [])` is already safe because of the fallback. Add the missing check for delegated yield without changing the existing behavior for non-delegated yield, fallback expressions, or other unsafe optional-chain positions.",
+  "acceptance_criteria": [
+    "`function* gen(obj) { yield* obj?.items; }` reports no-unsafe-optional-chaining.",
+    "Async delegated yield (`yield* await obj?.items`) is also reported.",
+    "`yield* (obj?.items ?? [])` is not reported because the fallback makes it safe.",
+    "Plain `yield obj?.items` and ordinary optional-chain reads remain unreported."
+  ],
+  "project": "ESLint core rules",
+  "source_url": "https://github.com/eslint/eslint/issues/21385",
+  "labels": ["bug", "rule:no-unsafe-optional-chaining"],
+  "reporter": "public issue",
+  "created_at": "2026-10-04T03:11:50Z",
+  "repo": {
+    "upstream": "https://github.com/eslint/eslint",
+    "base_sha": "87bd2cef7b2309739c29598fb2be335f4bed71a3"
+  }
+}

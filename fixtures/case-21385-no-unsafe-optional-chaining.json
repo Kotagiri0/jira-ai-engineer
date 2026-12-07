@@ -1,0 +1,31 @@
+{
+  "plan": {
+    "summary": "Check optional chains consumed by delegated yield.",
+    "files": [
+      "lib/rules/no-unsafe-optional-chaining.js"
+    ],
+    "steps": [
+      "Check optional chains consumed by delegated yield."
+    ],
+    "checks": [
+      {
+        "criterion": "`function* gen(obj) { yield* obj?.items; }` reports no-unsafe-optional-chaining.",
+        "check": "regression"
+      },
+      {
+        "criterion": "Async delegated yield (`yield* await obj?.items`) is also reported.",
+        "check": "regression"
+      },
+      {
+        "criterion": "`yield* (obj?.items ?? [])` is not reported because the fallback makes it safe.",
+        "check": "regression"
+      },
+      {
+        "criterion": "Plain `yield obj?.items` and ordinary optional-chain reads remain unreported.",
+        "check": "regression"
+      }
+    ]
+  },
+  "patch": "diff --git a/lib/rules/no-unsafe-optional-chaining.js b/lib/rules/no-unsafe-optional-chaining.js\n--- a/lib/rules/no-unsafe-optional-chaining.js\n+++ b/lib/rules/no-unsafe-optional-chaining.js\n@@ -180,6 +180,11 @@\n \t\t\tForOfStatement(node) {\n \t\t\t\tcheckUnsafeUsage(node.right);\n \t\t\t},\n+\t\t\tYieldExpression(node) {\n+\t\t\t\tif (node.delegate) {\n+\t\t\t\t\tcheckUnsafeUsage(node.argument);\n+\t\t\t\t}\n+\t\t\t},\n \t\t\tSpreadElement(node) {\n \t\t\t\tif (node.parent && node.parent.type !== \"ObjectExpression\") {\n \t\t\t\t\tcheckUnsafeUsage(node.argument);\n",
+  "patch_summary": "Check optional chains consumed by delegated yield."
+}

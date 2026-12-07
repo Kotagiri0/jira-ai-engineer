@@ -1,0 +1,20 @@
+{
+  "key": "ESLINT-21436",
+  "title": "[eqeqeq] autofix changes runtime behavior when a typeof result is compared to a non-string operand",
+  "description": "The eqeqeq rule autofixes every loose comparison that has a typeof operand, assuming the other operand is a string. That assumption is wrong: comparing a typeof result to an object invokes ToPrimitive, so `==` and `===` can disagree. Running --fix on `const b = { toString: () => \"number\" }; let a = 1; typeof a == b;` changes the expression from true to false. The rule must still report the comparison and offer the replaceOperator suggestion, but it must not autofix unless both operands are known to be strings (a typeof expression or a string/template literal). Comparisons where both operands are literals of the same type remain safely fixable.",
+  "acceptance_criteria": [
+    "`typeof a == b` is reported but has no autofix; it offers the replaceOperator suggestion.",
+    "`--fix` does not rewrite `typeof a == b`, so runtime behavior is unchanged.",
+    "`typeof a == \"number\"` and `typeof a == typeof b` still autofix to strict equality.",
+    "Comparisons of two literals of the same type, such as `true == true`, still autofix, and existing eqeqeq behavior is unchanged."
+  ],
+  "project": "ESLint core rules",
+  "source_url": "https://github.com/eslint/eslint/issues/21436",
+  "labels": ["bug", "rule:eqeqeq", "autofix"],
+  "reporter": "public issue",
+  "created_at": "2026-10-23T08:58:16Z",
+  "repo": {
+    "upstream": "https://github.com/eslint/eslint",
+    "base_sha": "8cdff472eda228ad2b3f98ec2f72f91f96cca74d"
+  }
+}

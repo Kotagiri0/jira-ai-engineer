@@ -1,0 +1,30 @@
+# Architecture
+
+```mermaid
+flowchart LR
+    Ticket[Jira ticket] --> Policy[Ticket policy]
+    Policy --> Base[Pinned Git worktree]
+    Base --> Lexical[Lexical candidate selection]
+    Lexical --> SIE[Superlinked SIE Score]
+    SIE --> Model[Plan and patch provider]
+    Model --> Gate[Patch gate]
+    Gate --> Verify[Independent verification]
+    Verify -->|Repair budget| Model
+    Verify -->|All checks pass| Draft[Local draft PR]
+    Policy --> Audit[Run and audit store]
+    Verify --> Audit
+    Draft --> Audit
+```
+
+The fixture adapter uses the same normalized ticket shape as the Jira client. A run creates a branch from a pinned ESLint commit and runs the baseline regression before proposing a patch. The lexical index searches tracked source and documentation. SIE reranks those candidates, and the audit log identifies a fallback when the endpoint is unavailable.
+
+The model returns structured data. It selects from retrieved editable paths and proposes a unified diff. The application validates that diff, performs a dry run with Git, and reruns the same regression and adjacent checks. A failed patch can be repaired within the configured budget. Expected upstream files are reserved for retrieval evaluation.
+
+Each run records the inputs, check exit codes, plan, verified patch, approval status, and a draft body. The status UI reads those records on loopback. GitHub publishing and branch merging are outside the demo's execution path.
+
+## Execution boundaries
+
+- The CLI selects versioned scenarios. Their check commands come from the project, never from a ticket or model response.
+- Patch targets are validated against editable roots, size limits, and on-disk paths. The dry run and applied diff provide additional validation.
+- Approvals are associated with the run, base revision, and patch digest.
+- Child checks receive a reduced environment. Worktrees isolate Git state. For untrusted repositories or model-produced code, run the project in a disposable OS sandbox or container with a least-privilege account.

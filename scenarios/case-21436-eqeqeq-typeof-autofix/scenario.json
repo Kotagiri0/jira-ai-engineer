@@ -1,0 +1,50 @@
+{
+  "id": "case-21436-eqeqeq-typeof-autofix",
+  "title": "eqeqeq autofix changes behavior for typeof compared to a non-string operand",
+  "ticket_file": "ticket.json",
+  "repo": {
+    "upstream": "https://github.com/eslint/eslint",
+    "base_sha": "8cdff472eda228ad2b3f98ec2f72f91f96cca74d",
+    "base_subject": "fix: skip rule validation in inline comment when disabled with \"off\" (#21610)",
+    "issue_url": "https://github.com/eslint/eslint/issues/21436",
+    "fix_pr_url": "https://github.com/eslint/eslint/pull/21616"
+  },
+  "branch_prefix": "jai/fix-eqeqeq-typeof-autofix",
+  "search_query": "eqeqeq typeof comparison autofix unsafe string literal replaceOperator suggestion",
+  "expected_files": [
+    "lib/rules/eqeqeq.js"
+  ],
+  "harness_files": {
+    ".jai/eslint-harness.mjs": "_shared/eslint-harness.mjs",
+    ".jai/regression.mjs": "regression.mjs",
+    ".jai/adjacent.mjs": "adjacent.mjs"
+  },
+  "checks": [
+    {
+      "name": "regression",
+      "phase": "red_green",
+      "cmd": "node",
+      "args": [".jai/regression.mjs"],
+      "timeout_ms": 120000,
+      "expect_before": "fail",
+      "expect_after": "pass"
+    },
+    {
+      "name": "adjacent-rule-behavior",
+      "phase": "adjacent",
+      "cmd": "node",
+      "args": [".jai/adjacent.mjs"],
+      "timeout_ms": 120000,
+      "expect_before": "pass",
+      "expect_after": "pass"
+    },
+    {
+      "name": "upstream-rule-tests",
+      "phase": "upstream",
+      "cmd": "node_modules/.bin/mocha",
+      "args": ["tests/lib/rules/eqeqeq.js", "--reporter", "dot"],
+      "timeout_ms": 180000,
+      "expect_after": "pass"
+    }
+  ]
+}

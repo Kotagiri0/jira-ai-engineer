@@ -1,0 +1,317 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { ensureDir, readFileLimited, sha256 } from "../util/fsx.js";
+import { redact } from "../util/secrets.js";
+import { PolicyError } from "../policy/guard.js";
+
+/**
+ * @typedef {{code:number|null, stdout:string, stderr:string, durationMs:number, timedOut:boolean}} CommandResult
+ */
+
+/**
+ * Run a command without a shell and with a hard timeout.
+ * @param {string} cmd executable
+ * @param {string[]} args arguments
+ * @param {{cwd:string, env?:NodeJS.ProcessEnv, timeoutMs?:number, maxBuffer?:number, input?:string}} options options
+ * @returns {CommandResult} result
+ */
+export function runProcess(cmd, args, options) {
+    const started = Date.now();
+    const result = spawnSync(cmd, args, {
+        cwd: options.cwd,
+        env: options.env ?? process.env,
+        timeout: options.timeoutMs ?? 120000,
+        maxBuffer: options.maxBuffer ?? 10 * 1024 * 1024,
+        input: options.input,
+        encoding: "utf8",
+        shell: false
+    });
+    return {
+        code: result.status,
+        stdout: redact(result.stdout ?? ""),
+        stderr: redact(result.stderr ?? ""),
+        durationMs: Date.now() - started,
+        timedOut: result.error?.code === "ETIMEDOUT"
+    };
+}
+
+/**
+ * Run git and fail on a non-zero exit code unless allowFailure is set.
+ * @param {string} cwd working directory
+ * @param {string[]} args git arguments
+ * @param {{timeoutMs?:number, allowFailure?:boolean, env?:NodeJS.ProcessEnv}} [options] options
+ * @returns {CommandResult} result
+ */
+export function git(cwd, args, options = {}) {
+    const result = runProcess("git", args, {
+        cwd,
+        env: options.env,
+        timeoutMs: options.timeoutMs ?? 120000
+    });
+    if (result.code !== 0 && !options.allowFailure) {
+        throw new Error(`git ${args.join(" ")} failed (${result.code}): ${result.stderr.slice(-800)}`);
+    }
+    return result;
+}
+
+/**
+ * Ensure the local upstream mirror exists and contains the base commit.
+ * @param {any} config resolved configuration
+ * @param {string} baseSha full commit SHA
+ * @returns {string} mirror path
+ */
+export function ensureMirror(config, baseSha) {
+    const mirror = config.repo.mirror_path;
+    if (!fs.existsSync(path.join(mirror, ".git"))) {
+        if (fs.existsSync(mirror) && fs.readdirSync(mirror).length > 0) {
+            throw new Error(`Mirror path exists but is not a git repository: ${mirror}`);
+        }
+        ensureDir(path.dirname(mirror));
+        const clone = runProcess(
+            "git",
+            ["clone", "--filter=blob:none", "--no-checkout", config.repo.upstream_url, mirror],
+            { cwd: config.root, timeoutMs: 900000 }
+        );
+        if (clone.code !== 0) {
+            throw new Error(`Upstream clone failed: ${clone.stderr.slice(-800)}`);
+        }
+    }
+    const check = git(mirror, ["cat-file", "-e", `${baseSha}^{commit}`], { allowFailure: true });
+    if (check.code !== 0) {
+        const fetch = git(mirror, ["fetch", "--filter=blob:none", "origin", baseSha], { allowFailure: true, timeoutMs: 600000 });
+        if (fetch.code !== 0) {
+            throw new Error(`Base commit ${baseSha} is not present in the mirror and could not be fetched.`);
+        }
+    }
+    const resolved = git(mirror, ["rev-parse", "--verify", `${baseSha}^{commit}`]).stdout.trim();
+    if (!/^[0-9a-f]{40}$/.test(resolved)) {
+        throw new Error(`Base SHA did not resolve to a commit: ${baseSha}`);
+    }
+    return mirror;
+}
+
+/**
+ * Create an isolated worktree and a per-run branch.
+ * @param {{config:any, baseSha:string, runId:string, branch:string, destination:string}} input worktree input
+ * @returns {{worktree:string, baseSha:string, branch:string, statusClean:boolean}} created worktree
+ */
+export function createWorktree(input) {
+    const { config, baseSha, runId, branch, destination } = input;
+    const mirror = ensureMirror(config, baseSha);
+    if (fs.existsSync(destination) && fs.readdirSync(destination).length > 0) {
+        throw new Error(`Workspace already exists and is not empty: ${destination}`);
+    }
+    ensureDir(path.dirname(destination));
+    const add = git(mirror, ["worktree", "add", "--detach", destination, baseSha], { timeoutMs: 300000 });
+    if (add.code !== 0) {
+        throw new Error(`git worktree add failed: ${add.stderr.slice(-800)}`);
+    }
+    const switchResult = git(destination, ["switch", "-c", branch], { allowFailure: true });
+    if (switchResult.code !== 0) {
+        throw new Error(`Could not create run branch ${branch}: ${switchResult.stderr.slice(-500)}`);
+    }
+    const head = git(destination, ["rev-parse", "HEAD"]).stdout.trim();
+    if (head !== baseSha) {
+        throw new Error(`Worktree HEAD ${head} does not match base SHA ${baseSha}.`);
+    }
+    const status = git(destination, ["status", "--porcelain"]).stdout.trim();
+    if (status.length > 0) {
+        throw new Error(`Worktree is not clean after checkout: ${status.slice(0, 500)}`);
+    }
+
+    // Harness-only files live in .jai/ and must never leak into the agent diff.
+    const excludePath = git(destination, ["rev-parse", "--git-path", "info/exclude"]).stdout.trim();
+    const absoluteExclude = path.isAbsolute(excludePath) ? excludePath : path.join(destination, excludePath);
+    ensureDir(path.dirname(absoluteExclude));
+    const existing = fs.existsSync(absoluteExclude) ? fs.readFileSync(absoluteExclude, "utf8") : "";
+    if (!existing.split(/\r?\n/).includes(".jai/")) {
+        fs.appendFileSync(absoluteExclude, `${existing.endsWith("\n") || existing.length === 0 ? "" : "\n"}.jai/\n`);
+    }
+    return { worktree: destination, baseSha, branch, statusClean: true };
+}
+
+/**
+ * Ensure runtime + dev node_modules are available for the upstream revision.
+ * The install is cached by package.json hash and linked into the worktree.
+ * @param {any} config resolved configuration
+ * @param {string} worktree worktree path
+ * @returns {{mode:"cached"|"installed", cacheKey:string, durationMs:number, nodeModules:boolean}} result
+ */
+export function ensureDependencies(config, worktree) {
+    const packageJson = path.join(worktree, "package.json");
+    if (!fs.existsSync(packageJson)) {
+        return { mode: "cached", cacheKey: "none", durationMs: 0, nodeModules: false };
+    }
+    const cacheKey = sha256(fs.readFileSync(packageJson)).slice(0, 16);
+    const cacheDir = path.join(config.root, ".work", "deps", cacheKey);
+    const cachedModules = path.join(cacheDir, "node_modules");
+    const targetModules = path.join(worktree, "node_modules");
+    const started = Date.now();
+
+    if (!fs.existsSync(cachedModules)) {
+        ensureDir(cacheDir);
+        const install = runProcess(
+            "npm",
+            ["install", "--legacy-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", config.npmCache],
+            { cwd: worktree, timeoutMs: 900000, maxBuffer: 20 * 1024 * 1024 }
+        );
+        if (install.code !== 0) {
+            throw new Error(`Dependency install failed (${install.code}): ${install.stderr.slice(-1200)}`);
+        }
+        if (!fs.existsSync(targetModules)) {
+            throw new Error("Dependency install completed without node_modules.");
+        }
+        fs.renameSync(targetModules, cachedModules);
+    }
+    if (fs.existsSync(targetModules) || fs.lstatSync(targetModules, { throwIfNoEntry: false })) {
+        fs.rmSync(targetModules, { recursive: true, force: true });
+    }
+    fs.symlinkSync(cachedModules, targetModules, "dir");
+    return {
+        mode: fs.existsSync(path.join(cachedModules, ".package-lock.json")) ? "cached" : "installed",
+        cacheKey,
+        durationMs: Date.now() - started,
+        nodeModules: true
+    };
+}
+
+/**
+ * Install the harness regression files into .jai/ (ignored by git).
+ * @param {string} worktree worktree path
+ * @param {Record<string,string>} files relative path -> content
+ * @returns {string[]} installed paths
+ */
+export function installHarnessFiles(worktree, files) {
+    const installed = [];
+    for (const [relative, content] of Object.entries(files)) {
+        if (!relative.startsWith(".jai/")) {
+            throw new PolicyError(`Harness files must live under .jai/: ${relative}`, "HARNESS_PATH");
+        }
+        const target = path.join(worktree, relative);
+        ensureDir(path.dirname(target));
+        fs.writeFileSync(target, content, "utf8");
+        installed.push(relative);
+    }
+    return installed;
+}
+
+/**
+ * Read a tracked file from the base revision without following symlinks.
+ * @param {string} worktree worktree path
+ * @param {string} relative path
+ * @param {number} maxBytes limit
+ * @returns {string} content
+ */
+export function readTrackedFile(worktree, relative, maxBytes) {
+    const resolved = path.resolve(worktree, relative);
+    const relativeToRoot = path.relative(worktree, resolved);
+    if (relativeToRoot.startsWith("..") || path.isAbsolute(relativeToRoot)) {
+        throw new PolicyError(`Read path escapes workspace: ${relative}`, "PATH_ESCAPE");
+    }
+    return readFileLimited(resolved, maxBytes);
+}
+
+/**
+ * Produce the agent's tracked diff.
+ * @param {string} worktree worktree path
+ * @returns {{patch:string, files:string[], bytes:number, digest:string}} diff
+ */
+export function collectDiff(worktree) {
+    git(worktree, ["add", "-N", "."], { allowFailure: true });
+    const patch = git(worktree, ["diff", "--no-color", "--no-ext-diff", "--", "."]).stdout;
+    const files = git(worktree, ["diff", "--name-only", "--", "."]).stdout.split("\n").filter(Boolean);
+    return {
+        patch,
+        files,
+        bytes: Buffer.byteLength(patch, "utf8"),
+        digest: sha256(patch)
+    };
+}
+
+/**
+ * Apply a unified diff after policy validation, using git apply --check first.
+ * @param {string} worktree worktree path
+ * @param {string} patch unified diff
+ * @returns {{applied:boolean, checkOutput:string}} result
+ */
+export function applyPatch(worktree, patch) {
+    const check = runProcess("git", ["apply", "--check", "--whitespace=nowarn", "-"], {
+        cwd: worktree,
+        input: patch,
+        timeoutMs: 60000
+    });
+    if (check.code !== 0) {
+        throw new PolicyError(`Patch does not apply cleanly: ${check.stderr.slice(-800)}`, "PATCH_APPLY_FAILED");
+    }
+    const apply = runProcess("git", ["apply", "--whitespace=nowarn", "-"], {
+        cwd: worktree,
+        input: patch,
+        timeoutMs: 60000
+    });
+    if (apply.code !== 0) {
+        throw new PolicyError(`git apply failed: ${apply.stderr.slice(-800)}`, "PATCH_APPLY_FAILED");
+    }
+    return { applied: true, checkOutput: check.stderr.trim() };
+}
+
+/**
+ * Commit only tracked modifications on the run branch.
+ * @param {string} worktree worktree path
+ * @param {string} message commit message
+ * @param {string[]} expectedFiles files the patch was allowed to touch
+ * @returns {{sha:string, files:string[]}} commit
+ */
+export function commitChanges(worktree, message, expectedFiles) {
+    git(worktree, ["add", "-u"]);
+    const staged = git(worktree, ["diff", "--cached", "--name-only"]).stdout.split("\n").filter(Boolean);
+    if (staged.length !== expectedFiles.length || staged.some(file => !expectedFiles.includes(file))) {
+        throw new PolicyError(`Staged files differ from validated patch: ${staged.join(", ")}`, "STAGED_MISMATCH");
+    }
+    const commit = git(worktree, ["-c", "user.name=Jira AI Engineer", "-c", "user.email=jai@localhost", "commit", "-m", message], {
+        allowFailure: true
+    });
+    if (commit.code !== 0) {
+        throw new Error(`Commit failed: ${commit.stderr.slice(-500)}`);
+    }
+    const sha = git(worktree, ["rev-parse", "HEAD"]).stdout.trim();
+    return { sha, files: staged };
+}
+
+/**
+ * Status of tracked and untracked files, excluding harness files.
+ * @param {string} worktree worktree path
+ * @returns {string[]} status lines
+ */
+export function workspaceStatus(worktree) {
+    return git(worktree, ["status", "--porcelain", "--untracked-files=normal"])
+        .stdout.split("\n")
+        .filter(Boolean)
+        .filter(line => !line.includes(".jai/"));
+}
+
+/**
+ * Remove a worktree, refusing paths outside the configured root.
+ * @param {any} config resolved configuration
+ * @param {string} worktree worktree path
+ * @returns {void}
+ */
+export function removeWorktree(config, worktree) {
+    const relative = path.relative(config.workspace.root, worktree);
+    if (relative.startsWith("..") || path.isAbsolute(relative)) {
+        throw new PolicyError("Refusing to remove a worktree outside the workspace root.", "CLEANUP_DENIED");
+    }
+    git(config.repo.mirror_path, ["worktree", "remove", "--force", worktree], { allowFailure: true, timeoutMs: 120000 });
+    if (fs.existsSync(worktree)) {
+        fs.rmSync(worktree, { recursive: true, force: true });
+    }
+}
+
+/**
+ * Short random suffix used for branch names.
+ * @returns {string} suffix
+ */
+export function randomSuffix() {
+    return crypto.randomBytes(3).toString("hex");
+}

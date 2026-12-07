@@ -1,0 +1,71 @@
+{
+  "project": {
+    "name": "Jira AI Engineer",
+    "homepage": "https://github.com/<your-org>/jira-ai-engineer"
+  },
+  "runtime": {
+    "root": "var",
+    "log_tail_bytes": 20000
+  },
+  "repo": {
+    "upstream_url": "https://github.com/eslint/eslint.git",
+    "mirror_path": ".work/upstream-eslint",
+    "canonical_remote": "https://github.com/eslint/eslint",
+    "default_branch": "main"
+  },
+  "workspace": {
+    "root": "var/workspaces",
+    "editable_roots": [
+      "lib/rules/",
+      "lib/shared/"
+    ],
+    "denied_paths": [
+      ".github/",
+      ".git/",
+      ".jai/",
+      "tests/",
+      "docs/",
+      "bin/",
+      "tools/",
+      "node_modules/",
+      "Makefile.js",
+      "package.json",
+      "package-lock.json",
+      "eslint.config.js"
+    ],
+    "max_patch_bytes": 65536,
+    "max_patch_files": 5,
+    "max_file_read_bytes": 200000
+  },
+  "checks": {
+    "timeout_ms": 300000,
+    "max_output_bytes": 20000
+  },
+  "sie": {
+    "enabled": true,
+    "base_url": "https://api.superlinked.com",
+    "model": "BAAI/bge-reranker-v2-m3",
+    "timeout_ms": 15000,
+    "retries": 2,
+    "max_candidates": 30,
+    "max_document_chars": 1200,
+    "fallback": "lexical"
+  },
+  "llm": {
+    "mode": "fixture",
+    "base_url": "https://api.openai.com/v1",
+    "model": "gpt-4.1-mini",
+    "timeout_ms": 90000,
+    "max_repair_cycles": 2
+  },
+  "github": {
+    "mode": "local",
+    "api_url": "https://api.github.com",
+    "allowed_repository": "eslint/eslint",
+    "base_branch": "main"
+  },
+  "server": {
+    "host": "127.0.0.1",
+    "port": 7317
+  }
+}
