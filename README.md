@@ -1,9 +1,9 @@
-# Jira AI Engineer
-
 **Workflow** — A JavaScript maintainer triages bug reports, identifies the relevant rule, verifies the defect, and prepares a change for review.  
 **Input** — Jira-style tickets backed by public ESLint issues and pinned pre-fix revisions.  
 **Action** — Retrieve code, rerank candidates with Superlinked SIE, plan and patch an isolated Git worktree, then prepare a local draft pull request.  
 **Proof** — An expected baseline failure, passing regression and adjacent checks, the Git diff, and an audit log.  
+
+# Jira AI Engineer
 
 Infer-a-Thon 2026 · Track 2 · Agentic Engineering
 
@@ -59,4 +59,4 @@ For Serverless, use `SIE_BASE_URL=https://api.superlinked.com`, an available mod
 | [ESLint #21436](https://github.com/eslint/eslint/issues/21436) | A typeof autofix can change behavior |
 | OPS-9001 | A destructive request is denied before checkout |
 
-[Architecture](docs/ARCHITECTURE.md) · [Demo walkthrough](docs/DEMO.md) · [MIT License](LICENSE)
+[Verification report](docs/REPORT.md) · [Architecture](docs/ARCHITECTURE.md) · [Demo walkthrough](docs/DEMO.md) · [English video](https://github.com/Kotagiri0/jira-ai-engineer/releases/tag/v0.1.0) · [MIT License](LICENSE)

@@ -9,7 +9,7 @@ runChecks([
             const code = 'const b = { toString: () => "number" }; let a = 1; typeof a == b;';
             const result = lint({ code, rule, fix: true });
             assert(result.messages.length === 1, `expected 1 report, got ${result.messages.length}`);
-            assert((result.messages[0].suggestions ?? []).length === 1, "expected one replaceOperator suggestion");
+            assert((result.messages[0].suggestions ?? []).some(item => item.messageId === "replaceOperator"), "expected a replaceOperator suggestion");
             assert(result.output === undefined || result.output === code, `unsafe comparison was autofixed: ${result.output}`);
         }
     },

@@ -156,7 +156,7 @@ export async function runScenario(config, id) {
                 if (expectedFiles.some(file => !plan.files.includes(file))) {
                     throw new PolicyError("Patch targets differ from the approved plan.", "PATCH_DENIED");
                 }
-                applyPatch(worktree, proposal.patch);
+                applyPatch(worktree, proposal.patch, expectedFiles);
             } catch (error) {
                 if (!(error instanceof PolicyError) || error.code !== "PATCH_APPLY_FAILED") throw error;
                 failure = { kind: error.code, detail: error.message };

@@ -218,12 +218,15 @@ export function changedFilesFromPatch(patch) {
                 throw new PolicyError(`Unparseable diff header: ${line.slice(0, 120)}`, "INVALID_PATCH");
             }
             const [, oldPath, newPath] = match;
+            if (oldPath !== newPath || /[\0\t\r]/.test(newPath)) {
+                throw new PolicyError("The patch renames a file or carries an invalid path.", "INVALID_PATCH");
+            }
             if (!files.has(newPath)) {
                 files.set(newPath, { path: newPath, oldPath });
             }
         }
-        if (/^(?:new file mode|deleted file mode) 120000$/.test(line)) {
-            throw new PolicyError("Symlink creation is blocked.", "SYMLINK_DENIED");
+        if (/^(?:new file mode|deleted file mode|old mode|new mode) /.test(line)) {
+            throw new PolicyError("File creation, deletion and mode changes are blocked.", "FILE_MODE_DENIED");
         }
         if (/^(?:GIT binary patch|Binary files .* differ)$/.test(line)) {
             throw new PolicyError("Binary patches are blocked.", "BINARY_PATCH");
@@ -232,7 +235,7 @@ export function changedFilesFromPatch(patch) {
             throw new PolicyError("Rename/copy patches are blocked.", "RENAME_PATCH");
         }
         if (/^--- \/dev\/null$/.test(line) || /^\+\+\+ \/dev\/null$/.test(line)) {
-            // File creation/deletion is handled by path policy below; deletions are denied.
+            throw new PolicyError("The patch creates or deletes a file.", "FILE_MODE_DENIED");
         }
     }
     return [...files.values()];

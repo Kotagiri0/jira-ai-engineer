@@ -4,7 +4,6 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { loadConfig } from "../src/config.js";
-import { buildPrBody } from "../src/llm/prompts.js";
 import { validatePatch } from "../src/policy/guard.js";
 import { runScenario } from "../src/run.js";
 import { validateScoreResponse } from "../src/sie/client.js";

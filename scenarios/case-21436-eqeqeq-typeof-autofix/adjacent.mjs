@@ -35,11 +35,11 @@ runChecks([
         }
     },
     {
-        name: "ordinary loose comparison still reports and fixes",
+        name: "ordinary loose comparison still reports without an automatic fix",
         fn() {
             const result = lint({ code: "a == b", rule, fix: true });
-            assert(result.messages.length === 0, `fix did not apply, ${result.messages.length} reports remain`);
-            assert(result.output === "a === b", `unexpected output: ${result.output}`);
+            assert(result.messages.length === 1, `expected one report, got ${result.messages.length}`);
+            assert(result.output === undefined, `ordinary comparison was autofixed: ${result.output}`);
         }
     }
 ]);

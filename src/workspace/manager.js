@@ -4,7 +4,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { ensureDir, readFileLimited, sha256 } from "../util/fsx.js";
 import { redact } from "../util/secrets.js";
-import { PolicyError } from "../policy/guard.js";
+import { PolicyError, resolveInside } from "../policy/guard.js";
 
 /**
  * @typedef {{code:number|null, stdout:string, stderr:string, durationMs:number, timedOut:boolean}} CommandResult
@@ -45,7 +45,7 @@ export function runProcess(cmd, args, options) {
  * @returns {CommandResult} result
  */
 export function git(cwd, args, options = {}) {
-    const result = runProcess("git", args, {
+    const result = runProcess("git", ["-c", "core.hooksPath=/dev/null", ...args], {
         cwd,
         env: options.env,
         timeoutMs: options.timeoutMs ?? 120000
@@ -150,11 +150,12 @@ export function ensureDependencies(config, worktree) {
     const targetModules = path.join(worktree, "node_modules");
     const started = Date.now();
 
-    if (!fs.existsSync(cachedModules)) {
+    const alreadyCached = fs.existsSync(cachedModules);
+    if (!alreadyCached) {
         ensureDir(cacheDir);
         const install = runProcess(
             "npm",
-            ["install", "--legacy-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", config.npmCache],
+            ["install", "--prefer-offline", "--legacy-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", config.npmCache],
             { cwd: worktree, timeoutMs: 900000, maxBuffer: 20 * 1024 * 1024 }
         );
         if (install.code !== 0) {
@@ -170,7 +171,7 @@ export function ensureDependencies(config, worktree) {
     }
     fs.symlinkSync(cachedModules, targetModules, "dir");
     return {
-        mode: fs.existsSync(path.join(cachedModules, ".package-lock.json")) ? "cached" : "installed",
+        mode: alreadyCached ? "cached" : "installed",
         cacheKey,
         durationMs: Date.now() - started,
         nodeModules: true
@@ -205,12 +206,7 @@ export function installHarnessFiles(worktree, files) {
  * @returns {string} content
  */
 export function readTrackedFile(worktree, relative, maxBytes) {
-    const resolved = path.resolve(worktree, relative);
-    const relativeToRoot = path.relative(worktree, resolved);
-    if (relativeToRoot.startsWith("..") || path.isAbsolute(relativeToRoot)) {
-        throw new PolicyError(`Read path escapes workspace: ${relative}`, "PATH_ESCAPE");
-    }
-    return readFileLimited(resolved, maxBytes);
+    return readFileLimited(resolveInside(worktree, relative, { mustExist: true }), maxBytes);
 }
 
 /**
@@ -234,10 +230,21 @@ export function collectDiff(worktree) {
  * Apply a unified diff after policy validation, using git apply --check first.
  * @param {string} worktree worktree path
  * @param {string} patch unified diff
+ * @param {string[]} expectedFiles policy-validated paths
  * @returns {{applied:boolean, checkOutput:string}} result
  */
-export function applyPatch(worktree, patch) {
-    const check = runProcess("git", ["apply", "--check", "--whitespace=nowarn", "-"], {
+export function applyPatch(worktree, patch, expectedFiles) {
+    const options = { cwd: worktree, input: patch, timeoutMs: 60000 };
+    const stats = runProcess("git", ["apply", "--numstat", "-z", "--recount", "-"], options);
+    if (stats.code !== 0) {
+        throw new PolicyError(`Patch is not a valid Git diff: ${stats.stderr.slice(-800)}`, "PATCH_APPLY_FAILED");
+    }
+    const paths = stats.stdout.split("\0").filter(Boolean).map(line => /^\d+\t\d+\t(.+)$/.exec(line)?.[1]);
+    if (paths.length !== expectedFiles.length || new Set(paths).size !== paths.length
+        || paths.some(file => !expectedFiles.includes(file))) {
+        throw new PolicyError("Git diff targets differ from the policy-validated paths.", "PATCH_DENIED");
+    }
+    const check = runProcess("git", ["apply", "--check", "--recount", "--whitespace=nowarn", "-"], {
         cwd: worktree,
         input: patch,
         timeoutMs: 60000
@@ -245,7 +252,7 @@ export function applyPatch(worktree, patch) {
     if (check.code !== 0) {
         throw new PolicyError(`Patch does not apply cleanly: ${check.stderr.slice(-800)}`, "PATCH_APPLY_FAILED");
     }
-    const apply = runProcess("git", ["apply", "--whitespace=nowarn", "-"], {
+    const apply = runProcess("git", ["apply", "--recount", "--whitespace=nowarn", "-"], {
         cwd: worktree,
         input: patch,
         timeoutMs: 60000

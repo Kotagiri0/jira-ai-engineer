@@ -4,7 +4,7 @@ import { loadConfig, publicConfig } from "../src/config.js";
 import { listScenarios, loadScenario, runScenario, searchWorkspace } from "../src/run.js";
 import { SieClient } from "../src/sie/client.js";
 import { RunStore } from "../src/state/store.js";
-import { createWorktree, ensureDependencies } from "../src/workspace/manager.js";
+import { createWorktree } from "../src/workspace/manager.js";
 import { createServer } from "../src/status.js";
 
 const config = loadConfig();
