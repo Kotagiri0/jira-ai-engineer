@@ -32,10 +32,34 @@ export LLM_MODE=live
 export LLM_BASE_URL=http://127.0.0.1:11434/v1
 export LLM_MODEL=qwen3:4b-instruct-2507-q4_K_M
 export LLM_API_KEY=ollama
+export LLM_RESPONSE_FORMAT=json_schema
+export LLM_PATCH_FORMAT=edits
 node bin/jai.js run --scenario case-21368-prefer-arrow-callback
 ```
 
 The `ollama` value above is a placeholder for a local Ollama endpoint. For remote services, set the provider's actual endpoint, model, and API key in your environment.
+Set `LLM_RESPONSE_FORMAT=json_schema` when the endpoint supports schema-constrained responses. The default uses JSON object mode.
+Set `LLM_PATCH_FORMAT=edits` to let the model propose exact replacements. The runner builds and validates a Git diff from those edits.
+
+### CI and NanoPi deployment
+
+GitHub Actions runs unit tests and all four fixture scenarios on pushes to `main` and pull requests. The NanoPi deploy command pulls `main` and runs the same acceptance scenarios with GPT‑6.2 Sol via RouterAI. It updates the `current` release only after verification passes. Each attempted release keeps its own log and run artifacts.
+
+On the NanoPi, run these commands inside an ARM64 Linux environment with Node.js 22.13+ or 24, npm, Git, CA certificates, and `flock`. An Alpine environment on FriendlyWrt can provide these dependencies.
+
+```bash
+git clone --branch main --single-branch https://github.com/Kotagiri0/jira-ai-engineer.git "$HOME/jai-deploy"
+sh "$HOME/jai-deploy/scripts/deploy-nano.sh" --set-key
+sh "$HOME/jai-deploy/scripts/deploy-nano.sh"
+```
+
+For automatic deployments, add this line with `crontab -e` in the same Linux environment, with `PATH` including the listed tools.
+
+```cron
+*/15 * * * * /bin/sh "$HOME/jai-deploy/scripts/deploy-nano.sh" >> "$HOME/jai-deploy/deploy.log" 2>&1
+```
+
+The setup prompt stores the key with owner-only permissions at `~/.config/jira-ai-engineer/routerai.key` or under `XDG_CONFIG_HOME`. A failing live run leaves the current release available. Use `--retry` to rerun an already attempted revision. The deployment root defaults to `~/.local/share/jira-ai-engineer`. Its `current/var/runs` directory holds verified run artifacts. Set the optional SIE variables in the deployment environment to exercise live reranking.
 
 ### Superlinked SIE
 

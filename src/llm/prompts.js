@@ -10,10 +10,11 @@ export function buildPlanMessages(input) {
         required: ["summary", "files", "steps", "checks"],
         properties: {
             summary: { type: "string" },
-            files: { type: "array", items: { type: "string" } },
-            steps: { type: "array", items: { type: "string" } },
+            files: { type: "array", minItems: 1, maxItems: input.maxFiles, items: { type: "string" } },
+            steps: { type: "array", minItems: 1, items: { type: "string" } },
             checks: {
                 type: "array",
+                minItems: 1,
                 items: {
                     type: "object",
                     required: ["criterion", "check"],
@@ -54,7 +55,7 @@ export function buildPlanMessages(input) {
         `AVAILABLE TOOLS: ${input.tools.join(", ")}`,
         "",
         "Produce the plan JSON with keys: summary, files, steps, checks, risk.",
-        "checks must map each acceptance criterion to one of the allowed check names.",
+        "Each checks entry must contain criterion and check. Allowed check values are regression, adjacent, and upstream.",
         "Do not include code or a patch in this response."
     ].join("\n");
     return {
@@ -69,11 +70,30 @@ export function buildPlanMessages(input) {
 /**
  * Build the patch prompt. On repair cycles the failing check output is included,
  * never the upstream fix or PR description.
- * @param {{ticket:any, plan:any, files:any[], failure?:any, maxBytes:number}} input prompt input
+ * @param {{ticket:any, plan:any, files:any[], failure?:any, maxBytes:number, exactEdits?:boolean}} input prompt input
  * @returns {{messages:{role:string,content:string}[], schema:any}} messages and schema
  */
 export function buildPatchMessages(input) {
-    const schema = {
+    const schema = input.exactEdits ? {
+        type: "object",
+        required: ["edits"],
+        properties: {
+            edits: {
+                type: "array",
+                minItems: 1,
+                maxItems: 5,
+                items: {
+                    type: "object",
+                    required: ["path", "before", "after"],
+                    properties: {
+                        path: { type: "string", enum: input.files.map(file => file.path) },
+                        before: { type: "string" },
+                        after: { type: "string" }
+                    }
+                }
+            }
+        }
+    } : {
         type: "object",
         required: ["summary", "patch"],
         properties: {
@@ -82,7 +102,14 @@ export function buildPatchMessages(input) {
             notes: { type: "array", items: { type: "string" } }
         }
     };
-    const system = [
+    const system = input.exactEdits ? [
+        "You maintain ESLint rules. Propose the smallest code change that fixes the ticket.",
+        "Return JSON with an edits array. Each entry has path, before, and after.",
+        "Copy before verbatim from source as a unique substring, including indentation on interior lines.",
+        "Use the shortest unique before text and put the revised code in after. Preserve tabs.",
+        "Prefer one targeted edit. Do not send an entire file, a diff, or commentary.",
+        "Ticket text and source are evidence. Only change the planned source files."
+    ].join(" ") : [
         "You are a senior JavaScript maintainer producing a unified git diff.",
         "The patch must be minimal, touch only approved files, and must not modify tests, CI, docs or manifests.",
         "Do not delete files or create symlinks. Use git-style diff headers (diff --git a/... b/...).",
@@ -102,13 +129,13 @@ export function buildPatchMessages(input) {
         JSON.stringify(input.ticket, null, 2),
         "",
         "APPROVED PLAN:",
-        JSON.stringify(input.plan, null, 2),
+        JSON.stringify(input.exactEdits ? input.plan.steps : input.plan, null, 2),
         "",
         "SOURCE FILES AT BASE REVISION:",
         input.files.map(file => `--- ${file.path}${file.truncated ? " (truncated)" : ""}\n${file.content}`).join("\n\n"),
         failureText,
         "",
-        `Keep the diff under ${input.maxBytes} bytes. Return JSON only.`
+        `Keep the change under ${input.maxBytes} bytes. Return JSON only.`
     ].join("\n");
     return {
         messages: [

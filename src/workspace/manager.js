@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { ensureDir, readFileLimited, sha256 } from "../util/fsx.js";
-import { redact } from "../util/secrets.js";
+import { redact, scrubbedEnv } from "../util/secrets.js";
 import { PolicyError, resolveInside } from "../policy/guard.js";
 
 /**
@@ -21,7 +21,7 @@ export function runProcess(cmd, args, options) {
     const started = Date.now();
     const result = spawnSync(cmd, args, {
         cwd: options.cwd,
-        env: options.env ?? process.env,
+        env: options.env ?? scrubbedEnv(),
         timeout: options.timeoutMs ?? 120000,
         maxBuffer: options.maxBuffer ?? 10 * 1024 * 1024,
         input: options.input,
@@ -261,6 +261,62 @@ export function applyPatch(worktree, patch, expectedFiles) {
         throw new PolicyError(`git apply failed: ${apply.stderr.slice(-800)}`, "PATCH_APPLY_FAILED");
     }
     return { applied: true, checkOutput: check.stderr.trim() };
+}
+
+/**
+ * Turn exact replacements into an ordinary Git diff without writing to the worktree.
+ * @param {{config:any, worktree:string, edits:any[], allowedFiles:string[]}} input proposed edits
+ * @returns {string} patch for the regular policy and application checks
+ */
+export function patchFromEdits({ config, worktree, edits, allowedFiles }) {
+    if (!Array.isArray(edits) || edits.length === 0 || edits.length > config.workspace.max_patch_files) {
+        throw new PolicyError(`Return between 1 and ${config.workspace.max_patch_files} exact edits.`, "PATCH_APPLY_FAILED");
+    }
+
+    const files = new Map();
+    for (const edit of edits) {
+        if (!edit || !allowedFiles.includes(edit.path)) {
+            throw new PolicyError("An exact edit targets a file outside the approved plan.", "PATCH_DENIED");
+        }
+        if (typeof edit.before !== "string" || !edit.before || typeof edit.after !== "string") {
+            throw new PolicyError("An exact edit requires before and after strings.", "PATCH_APPLY_FAILED");
+        }
+        if (!files.has(edit.path)) {
+            const original = readTrackedFile(worktree, edit.path, config.workspace.max_file_read_bytes);
+            files.set(edit.path, { original, revised: original });
+        }
+        const file = files.get(edit.path);
+        const start = file.revised.indexOf(edit.before);
+        if (start < 0 || start !== file.revised.lastIndexOf(edit.before)) {
+            throw new PolicyError(`The before text must match exactly once in ${edit.path}. Copy it from the supplied source.`, "PATCH_APPLY_FAILED");
+        }
+        file.revised = file.revised.slice(0, start) + edit.after + file.revised.slice(start + edit.before.length);
+    }
+
+    ensureDir(config.tmpRoot);
+    const directory = fs.mkdtempSync(path.join(config.tmpRoot, "edit-"));
+    try {
+        const oldFile = path.join(directory, "before");
+        const newFile = path.join(directory, "after");
+        const diffs = [];
+        for (const [file, { original, revised }] of files) {
+            if (original === revised) continue;
+            fs.writeFileSync(oldFile, original);
+            fs.writeFileSync(newFile, revised);
+            const diff = git(worktree, ["diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "--", oldFile, newFile], { allowFailure: true });
+            const hunk = diff.stdout.indexOf("\n@@ ");
+            if (diff.code !== 1 || hunk < 0) {
+                throw new PolicyError("The exact edits did not produce a text diff.", "PATCH_APPLY_FAILED");
+            }
+            diffs.push(`diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}${diff.stdout.slice(hunk)}`);
+        }
+        if (diffs.length === 0) {
+            throw new PolicyError("The exact edits did not change the source.", "PATCH_APPLY_FAILED");
+        }
+        return diffs.join("");
+    } finally {
+        fs.rmSync(directory, { recursive: true, force: true });
+    }
 }
 
 /**

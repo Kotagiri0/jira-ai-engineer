@@ -79,6 +79,8 @@ export function loadConfig(options = {}) {
     if (env.LLM_BASE_URL) config.llm.base_url = env.LLM_BASE_URL;
     if (env.LLM_MODEL) config.llm.model = env.LLM_MODEL;
     if (env.LLM_TIMEOUT_MS) config.llm.timeout_ms = intEnv(env.LLM_TIMEOUT_MS, config.llm.timeout_ms);
+    if (env.LLM_RESPONSE_FORMAT) config.llm.response_format = env.LLM_RESPONSE_FORMAT;
+    if (env.LLM_PATCH_FORMAT) config.llm.patch_format = env.LLM_PATCH_FORMAT;
     config.llm.api_key = env.LLM_API_KEY ?? env.OPENAI_API_KEY ?? "";
 
     if (env.GITHUB_MODE) config.github.mode = env.GITHUB_MODE.toLowerCase();
@@ -124,6 +126,8 @@ export function publicConfig(config) {
             mode: config.llm.mode,
             base_url: config.llm.base_url,
             model: config.llm.model,
+            response_format: config.llm.response_format ?? "json_object",
+            patch_format: config.llm.patch_format ?? "diff",
             timeout_ms: config.llm.timeout_ms,
             max_repair_cycles: config.llm.max_repair_cycles,
             api_key_present: Boolean(config.llm.api_key)

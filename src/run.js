@@ -11,7 +11,7 @@ import { redact, scrubbedEnv } from "./util/secrets.js";
 import { LexicalIndex } from "./workspace/indexer.js";
 import {
     applyPatch, collectDiff, commitChanges, createWorktree, ensureDependencies,
-    git, installHarnessFiles, runProcess
+    git, installHarnessFiles, patchFromEdits, runProcess
 } from "./workspace/manager.js";
 
 export function loadScenario(config, id) {
@@ -143,20 +143,26 @@ export async function runScenario(config, id) {
             const start = Math.max(0, candidate.line_start - 65);
             return { path: file, content: lines.slice(start, start + 210).join("\n"), truncated: true };
         });
+        const exactEdits = config.llm.mode === "live" && config.llm.patch_format === "edits";
         let failure = null;
         for (let attempt = 1; attempt <= 1 + config.llm.max_repair_cycles; attempt += 1) {
             run = store.updateRun(runId, { attempts: attempt });
             let expectedFiles;
             try {
                 const proposal = await provider.proposePatch({
-                    ...buildPatchMessages({ ticket, plan, files, failure, maxBytes: policy.maxPatchBytes }), failure
+                    ...buildPatchMessages({ ticket, plan, files, failure, maxBytes: policy.maxPatchBytes, exactEdits }),
+                    failure,
+                    exactEdits
                 });
-                const validation = validatePatch(proposal.patch, policy);
+                const proposedPatch = exactEdits
+                    ? patchFromEdits({ config, worktree, edits: proposal.edits, allowedFiles: plan.files })
+                    : proposal.patch;
+                const validation = validatePatch(proposedPatch, policy);
                 expectedFiles = validation.files;
                 if (expectedFiles.some(file => !plan.files.includes(file))) {
                     throw new PolicyError("Patch targets differ from the approved plan.", "PATCH_DENIED");
                 }
-                applyPatch(worktree, proposal.patch, expectedFiles);
+                applyPatch(worktree, proposedPatch, expectedFiles);
             } catch (error) {
                 if (!(error instanceof PolicyError) || error.code !== "PATCH_APPLY_FAILED") throw error;
                 failure = { kind: error.code, detail: error.message };

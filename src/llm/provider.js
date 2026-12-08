@@ -71,7 +71,7 @@ export class FixtureProvider {
  */
 export class OpenAICompatibleProvider {
     /**
-     * @param {{base_url:string, api_key:string, model:string, timeout_ms?:number, retries?:number}} config provider config
+     * @param {{base_url:string, api_key:string, model:string, timeout_ms?:number, response_format?:string}} config provider config
      */
     constructor(config) {
         this.mode = "live";
@@ -79,6 +79,8 @@ export class OpenAICompatibleProvider {
         this.baseUrl = config.base_url.replace(/\/+$/, "");
         this.apiKey = config.api_key;
         this.model = config.model;
+        this.isSol = /^(?:openai\/)?gpt-6\.2-sol$/.test(this.model);
+        this.responseFormat = config.response_format ?? "json_object";
         this.timeoutMs = config.timeout_ms ?? 90000;
         this.retries = 1;
         this.calls = 0;
@@ -89,16 +91,18 @@ export class OpenAICompatibleProvider {
      * @returns {Promise<any>} parsed plan
      */
     async plan(input) {
-        const response = await this.chat(input.messages, input.schema);
+        const response = await this.chat(input.messages, input.schema, "maintenance_plan");
         return validatePlan(response);
     }
 
     /**
-     * @param {{messages:any[],schema:any,failure?:any}} input prompt
+     * @param {{messages:any[],schema:any,failure?:any,exactEdits?:boolean}} input prompt
      * @returns {Promise<any>} parsed patch object
      */
     async proposePatch(input) {
-        const response = await this.chat(input.messages, input.schema);
+        const sampling = input.exactEdits ? { max_tokens: 512, temperature: 0.15, frequency_penalty: 0.35 } : {};
+        const response = await this.chat(input.messages, input.schema, "maintenance_patch", sampling);
+        if (input.exactEdits) return response;
         if (typeof response.summary !== "string" || typeof response.patch !== "string") {
             throw new LlmError("Model response lacks summary or patch strings.", { kind: "invalid_response" });
         }
@@ -107,13 +111,24 @@ export class OpenAICompatibleProvider {
 
     /**
      * @param {any[]} messages chat messages
-     * @param {any} schema expected JSON schema (described, not enforced server-side)
+     * @param {any} schema expected response schema
+     * @param {string} schemaName name for structured output
+     * @param {{max_tokens?:number, temperature?:number, frequency_penalty?:number}} sampling sampling options
      * @returns {Promise<any>} parsed JSON object
      */
-    async chat(messages, schema) {
+    async chat(messages, schema, schemaName, sampling = {}) {
         if (!this.apiKey) {
             throw new LlmError("LLM_MODE=live but no LLM_API_KEY/OPENAI_API_KEY is configured.", { kind: "missing_credentials" });
         }
+        const strictFormat = this.isSol && schema
+            ? { type: "json_schema", json_schema: { name: schemaName, strict: true, schema: strictObjectSchema(schema) } }
+            : null;
+        let responseFormat = this.responseFormat === "json_schema" && schema
+            ? strictFormat ?? { type: "json_schema", json_schema: { name: schemaName, schema } }
+            : { type: "json_object" };
+        const generation = this.isSol
+            ? { reasoning_effort: "low", max_completion_tokens: 4096 }
+            : { temperature: 0, ...sampling };
         const started = Date.now();
         for (let attempt = 0; attempt <= this.retries; attempt += 1) {
             try {
@@ -126,49 +141,76 @@ export class OpenAICompatibleProvider {
                     },
                     body: JSON.stringify({
                         model: this.model,
-                        temperature: 0,
                         messages,
-                        response_format: { type: "json_object" }
+                        ...generation,
+                        response_format: responseFormat
                     }),
                     signal: AbortSignal.timeout(this.timeoutMs)
                 });
                 if (!response.ok) {
                     const retryable = response.status === 429 || response.status >= 500;
-                    const error = new LlmError(`LLM HTTP ${response.status} from ${sanitizeUrl(this.baseUrl)}.`, {
+                    throw new LlmError(`LLM HTTP ${response.status} from ${sanitizeUrl(this.baseUrl)}.`, {
                         kind: "http",
                         retryable,
                         status: response.status
                     });
-                    if (retryable && attempt < this.retries) {
-                        await new Promise(resolve => setTimeout(resolve, 500 * 2 ** attempt));
-                        continue;
-                    }
-                    throw error;
                 }
                 const json = await response.json();
-                const content = json.choices?.[0]?.message?.content;
+                if (json.error) {
+                    const code = Number(json.error.code);
+                    const status = Number.isInteger(code) && code >= 400 && code <= 599 ? code : null;
+                    throw new LlmError(status ? `LLM provider returned error ${status}.` : "LLM provider returned an error.", {
+                        kind: "provider_error",
+                        status,
+                        retryable: status === 429 || status >= 500
+                    });
+                }
+                const choice = json.choices?.[0];
+                if (choice?.finish_reason === "length") {
+                    throw new LlmError("LLM response reached the token limit before completion.", { kind: "invalid_json" });
+                }
+                const content = choice?.message?.content;
                 if (typeof content !== "string") {
                     throw new LlmError("LLM response has no message content.", { kind: "invalid_response" });
                 }
                 const parsed = parseJsonObject(content);
-                parsed._meta = { model: json.model ?? this.model, durationMs: Date.now() - started, schema: Boolean(schema) };
+                if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+                    throw new LlmError("LLM response is not a JSON object.", { kind: "invalid_json" });
+                }
+                parsed._meta = { model: json.model ?? this.model, durationMs: Date.now() - started, schema: responseFormat.type === "json_schema" };
                 return parsed;
             } catch (error) {
-                if (error instanceof LlmError) throw error;
                 const timeout = error.name === "TimeoutError" || error.name === "AbortError";
-                const wrapped = new LlmError(timeout ? "LLM request timed out." : `LLM network error: ${error.message}`, {
+                const failure = error instanceof LlmError ? error : new LlmError(timeout ? "LLM request timed out." : `LLM network error: ${error.message}`, {
                     kind: timeout ? "timeout" : "network",
                     retryable: true
                 });
-                if (attempt < this.retries) {
-                    await new Promise(resolve => setTimeout(resolve, 500 * 2 ** attempt));
-                    continue;
-                }
-                throw wrapped;
+                const retryWithSchema = strictFormat && failure.kind === "invalid_json";
+                if (attempt >= this.retries || (!failure.retryable && !retryWithSchema)) throw failure;
+                if (retryWithSchema) responseFormat = strictFormat;
+                await new Promise(resolve => setTimeout(resolve, 500 * 2 ** attempt));
             }
         }
         throw new LlmError("LLM call failed.", { kind: "unknown" });
     }
+}
+
+/**
+ * Close object schemas and require all declared fields for OpenAI strict mode.
+ * @param {any} schema output schema assembled by the prompt builder
+ * @returns {any} strict output schema
+ */
+function strictObjectSchema(schema) {
+    if (schema.type === "array") return { ...schema, items: strictObjectSchema(schema.items) };
+    if (schema.type !== "object") return schema;
+    return {
+        ...schema,
+        additionalProperties: false,
+        required: Object.keys(schema.properties),
+        properties: Object.fromEntries(
+            Object.entries(schema.properties).map(([field, definition]) => [field, strictObjectSchema(definition)])
+        )
+    };
 }
 
 /**
