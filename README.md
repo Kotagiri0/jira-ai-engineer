@@ -61,6 +61,8 @@ For automatic deployments, add this line with `crontab -e` in the same Linux env
 
 The setup prompt stores the key with owner-only permissions at `~/.config/jira-ai-engineer/routerai.key` or under `XDG_CONFIG_HOME`. A failing live run leaves the current release available. Use `--retry` to rerun an already attempted revision. The deployment root defaults to `~/.local/share/jira-ai-engineer`. Its `current/var/runs` directory holds verified run artifacts. Set the optional SIE variables in the deployment environment to exercise live reranking.
 
+On FriendlyWrt with an existing Alpine environment at `/opt/deepseek-harness/alpine`, run `sh scripts/install-nano.sh` from the Mac checkout. It requires the `nano` SSH alias for the NanoPi administrator and a deployment bundle at `.work/nano-ci-cd.bundle`. It uses a dedicated Alpine user for verification and adds the scheduled check after the first successful live run. The bootstrap revision can run before publication. Later deploys follow GitHub `main` once it contains that revision.
+
 ### Superlinked SIE
 
 SIE Score reranks the same lexical candidates used by the baseline comparison. Use either a configured Serverless key or an independently running [SIE service](https://superlinked.com/docs/quickstart).
