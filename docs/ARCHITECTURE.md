@@ -18,7 +18,7 @@ flowchart LR
 
 The fixture adapter uses the same normalized ticket shape as the Jira client. A run creates a branch from a pinned ESLint commit and runs the baseline regression before proposing a patch. The lexical index searches tracked source and documentation. SIE reranks those candidates, and the audit log identifies a fallback when the endpoint is unavailable.
 
-The model returns structured data. It selects from retrieved editable paths and proposes a unified diff. The application validates that diff, performs a dry run with Git, and reruns the same regression and adjacent checks. A failed patch can be repaired within the configured budget. Expected upstream files are reserved for retrieval evaluation.
+The model returns structured data. It selects from retrieved editable paths and proposes a patch. The application validates the diff, performs a dry run with Git, and reruns the regression and adjacent checks. Before creating the draft, it compares the staged Git tree with the tree recorded before the checks and verifies that the base revision still matches. A failed patch can be repaired within the configured budget. Expected upstream files are reserved for retrieval evaluation.
 
 Each run records the inputs, check exit codes, plan, verified patch, approval status, and a draft body. The status UI reads those records on loopback. GitHub publishing and branch merging are outside the demo's execution path.
 

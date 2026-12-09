@@ -9,6 +9,8 @@ Infer-a-Thon 2026 · Track 2 · Agentic Engineering
 
 Superlinked has permission to republish this project as an example.
 
+The NanoPi live run verified three ESLint fixes on the first attempt using GPT-6.2 Sol and live Superlinked SIE Score. The destructive ticket was blocked before checkout. The recorded demo shows fixture replay with live SIE. [Run results](docs/REPORT.md) · [Machine-readable evidence](docs/evidence.json)
+
 ## Run locally
 
 Requires Node.js 22.13+ or 24, npm, Git, and network access for the first checkout and upstream dependency installation.
@@ -72,9 +74,14 @@ export SIE_BASE_URL=http://127.0.0.1:8080
 export SIE_RERANK_MODEL=cross-encoder/ms-marco-MiniLM-L-6-v2
 npm run sie:smoke
 npm run compare
+npm run verify -- --require-sie
 ```
 
-For Serverless, use `SIE_BASE_URL=https://api.superlinked.com`, an available model, and `SIE_API_KEY`. The CLI labels lexical fallback as `degraded` and leaves SIE comparison values null if ranking was unavailable.
+For Serverless, use `SIE_BASE_URL=https://api.superlinked.com`, an available model, and `SIE_API_KEY`. The CLI labels lexical fallback as `degraded` and leaves SIE comparison values null if ranking was unavailable. The `--require-sie` flag makes verification fail when any of the three ESLint scenarios lacks a successful Score response.
+
+### Holdout benchmark
+
+`npm run bench:holdout` compares lexical search and SIE on ten additional ESLint fixes. Queries use bug descriptions without rule names. Each method ranks the same 30 candidates from the historical revision before the fix. Add `-- --verify` with a configured live model to attempt the fixes and check them against the historical regression suites. [Holdout methodology](docs/HOLDOUT.md)
 
 ## Evaluation cases
 

@@ -9,7 +9,7 @@ import { createServer } from "../src/status.js";
 
 const config = loadConfig();
 const { positionals, values } = parseArgs({
-    options: { scenario: { type: "string" }, run: { type: "string" } },
+    options: { scenario: { type: "string" }, run: { type: "string" }, "require-sie": { type: "boolean" } },
     allowPositionals: true
 });
 const [command] = positionals;
@@ -26,6 +26,9 @@ function summary(run) {
 }
 
 try {
+    if (values["require-sie"] && command !== "verify") {
+        throw new Error("Use --require-sie with verify.");
+    }
     switch (command) {
         case "list":
             emit(scenarios);
@@ -46,6 +49,10 @@ try {
                 emit(summary(run));
                 const expected = id.startsWith("guard-") ? "blocked" : "verified";
                 if (run.outcome !== expected) process.exitCode = 1;
+                if (values["require-sie"] && expected === "verified" && run.sie?.status !== "ok") {
+                    console.error(`${run.ticket.key}: live SIE Score required (${run.sie?.status ?? "unavailable"}).`);
+                    process.exitCode = 1;
+                }
             }
             break;
         case "compare": {
@@ -57,10 +64,14 @@ try {
                 const destination = `${config.workspace.root}/compare-${id}-${suffix}`;
                 const { worktree } = createWorktree({ config, baseSha, branch: `jai/compare-${id}-${suffix}`, destination });
                 const { lexical, reranked } = await searchWorkspace(config, worktree, scenario.search_query);
-                const hit = paths => paths.slice(0, 5).some(file => scenario.expected_files.includes(file));
+                const rank = paths => (paths.findIndex(file => scenario.expected_files.includes(file)) + 1) || null;
+                const lexicalRank = rank(lexical.results.map(item => item.path));
+                const sieAvailable = reranked.status === "ok";
+                const sieRank = sieAvailable ? rank(reranked.after) : null;
                 results.push({ ticket: id, base_sha: baseSha, candidates: lexical.results.length,
-                    lexical_hit_at_5: hit(lexical.results.map(item => item.path)), lexical_ms: lexical.durationMs,
-                    sie_hit_at_5: reranked.status === "ok" ? hit(reranked.after) : null,
+                    lexical_rank: lexicalRank, lexical_hit_at_5: lexicalRank !== null && lexicalRank <= 5,
+                    lexical_ms: lexical.durationMs,
+                    sie_rank: sieRank, sie_hit_at_5: sieAvailable ? sieRank !== null && sieRank <= 5 : null,
                     sie_status: reranked.status, sie_ms: reranked.durationMs ?? null });
             }
             emit(results);
@@ -79,7 +90,7 @@ try {
             else await createServer(config);
             break;
         default:
-            console.log("Usage: node bin/jai.js list|doctor|run --scenario ID|demo|verify|compare|sie:smoke|status [--run ID]");
+            console.log("Usage: node bin/jai.js list|doctor|run --scenario ID|demo|verify [--require-sie]|compare|sie:smoke|status [--run ID]");
             if (command) process.exitCode = 2;
     }
 } catch (error) {

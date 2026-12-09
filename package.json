@@ -18,6 +18,7 @@
     "demo": "node bin/jai.js demo",
     "verify": "node bin/jai.js verify",
     "compare": "node bin/jai.js compare",
+    "bench:holdout": "node scripts/holdout.mjs",
     "sie:smoke": "node bin/jai.js sie:smoke",
     "status": "node bin/jai.js status",
     "run:case-a": "node bin/jai.js run --scenario case-21368-prefer-arrow-callback",

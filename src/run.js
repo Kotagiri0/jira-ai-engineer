@@ -11,7 +11,7 @@ import { redact, scrubbedEnv } from "./util/secrets.js";
 import { LexicalIndex } from "./workspace/indexer.js";
 import {
     applyPatch, collectDiff, commitChanges, createWorktree, ensureDependencies,
-    git, installHarnessFiles, patchFromEdits, runProcess
+    git, installHarnessFiles, patchFromEdits, runProcess, stageChanges
 } from "./workspace/manager.js";
 
 export function loadScenario(config, id) {
@@ -179,6 +179,7 @@ export async function runScenario(config, id) {
             if (patch.files.length !== expectedFiles.length || patch.files.some(file => !expectedFiles.includes(file))) {
                 throw new PolicyError("Applied diff differs from the validated targets.", "DIFF_DENIED");
             }
+            const verifiedTree = stageChanges(worktree, baseSha, expectedFiles);
             const after = checkResults(config, scenario, worktree, "after");
             record(`checks/attempt-${attempt}.json`, after);
             stage("verification", "environment", "Ran pinned regression and adjacent checks",
@@ -190,11 +191,11 @@ export async function runScenario(config, id) {
                     stdout: repairCheckOutput(check.stdout),
                     stderr: repairCheckOutput(check.stderr)
                 }));
-                git(worktree, ["restore", "--worktree", "--", ...expectedFiles]);
+                git(worktree, ["restore", "--source=HEAD", "--staged", "--worktree", "--", ...expectedFiles]);
                 continue;
             }
 
-            const commit = commitChanges(worktree, `${ticket.key}: ${ticket.title}`, expectedFiles);
+            const commit = commitChanges(worktree, `${ticket.key}: ${ticket.title}`, { baseSha, expectedFiles, verifiedTree });
             const approval = { required: true, status: "pending", run_id: runId, base_sha: baseSha, patch_digest: patch.digest };
             const pr = { mode: "local", state: "draft", branch, commit: commit.sha, body: "artifacts/draft-pr.md" };
             store.writeArtifact(runId, "artifacts/change.patch", patch.patch);

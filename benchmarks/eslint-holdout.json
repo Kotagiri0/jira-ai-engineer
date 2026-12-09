@@ -1,0 +1,82 @@
+[
+  {
+    "pr": 21367,
+    "base": "36b6342136e7bbaad7b413d9107d21041fb11593",
+    "fix": "26d59893aad873e703ddd8f0b9e477c821e2f55e",
+    "target": "lib/rules/no-useless-escape.js",
+    "test": "tests/lib/rules/no-useless-escape.js",
+    "description": "A diagnostic for an unnecessary backslash before a supplementary Unicode character prints only half of that character. Show the complete character in the diagnostic and preserve the escape-removal behavior."
+  },
+  {
+    "pr": 21630,
+    "base": "8f5174c30536b9eef15fad4251d9ed86f6693414",
+    "fix": "36b6342136e7bbaad7b413d9107d21041fb11593",
+    "target": "lib/rules/no-shadow.js",
+    "test": "tests/lib/rules/no-shadow.js",
+    "description": "When initialization warnings are suppressed for function calls, a variable declared inside a passed callback still gets reported if that callback is passed to a constructor. Treat constructor calls consistently with ordinary calls."
+  },
+  {
+    "pr": 21525,
+    "base": "f68846ebf88101e298516d8eda9d387856099ddb",
+    "fix": "95897cf4d34b1b962ff798d7b6e9708e0f1c055e",
+    "target": "lib/rules/one-var.js",
+    "test": "tests/lib/rules/one-var.js",
+    "description": "Combining TypeScript variable declarations can discard an ambient declare modifier or combine an ambient declaration with a runtime declaration. Preserve declaration semantics when offering a fix."
+  },
+  {
+    "pr": 21604,
+    "base": "438aa9fd57d51f9b09c3d34ad5850c5b2d676329",
+    "fix": "c4c286beb47941702f2f424aff7c54dd59e241e1",
+    "target": "lib/rules/logical-assignment-operators.js",
+    "test": "tests/lib/rules/logical-assignment-operators.js",
+    "description": "A fix rewrites a conditional assignment into a logical compound assignment. In a block with a following statement, the suggested replacement can run into that statement. Preserve the statement boundary in the fixed program."
+  },
+  {
+    "pr": 21570,
+    "base": "622db83a9f9405141a42b7e4e734648cf6e62ec1",
+    "fix": "f6928820463d65d48ee09ada432e367f2acd700b",
+    "target": "lib/rules/no-unused-vars.js",
+    "test": "tests/lib/rules/no-unused-vars.js",
+    "description": "A suggestion that removes an unused binding can leave an invalid trailing comma behind. Keep the remaining code syntactically valid when deleting the binding."
+  },
+  {
+    "pr": 21536,
+    "base": "7fff57a48b472ca12981997cd57bbb381feb970c",
+    "fix": "0d401e51592f321cbab315a1ed1e9cfeddf17a1f",
+    "target": "lib/rules/no-use-before-define.js",
+    "test": "tests/lib/rules/no-use-before-define.js",
+    "description": "A check for references that come before their declarations does not consistently distinguish TypeScript type references from runtime references in heritage clauses and qualified types. Respect the option that controls checks for type references."
+  },
+  {
+    "pr": 21540,
+    "base": "21026992e3520869b31ca4500905665942bb2cf0",
+    "fix": "48207902fccd37450823b8fd07736d84449ec8e7",
+    "target": "lib/rules/utils/ast-utils.js",
+    "test": "tests/lib/rules/no-invalid-this.js",
+    "description": "Wrapping a call target in a TypeScript assertion changes how the linter determines whether the callback has a valid this binding. Analyze the underlying callable through the assertion."
+  },
+  {
+    "pr": 21535,
+    "base": "899065e556c90ef72d96b2228182d93aa5e9570d",
+    "fix": "df71e34a8bfa084feb5c6423fbdd5ad807ea13b3",
+    "target": "lib/rules/no-prototype-builtins.js",
+    "test": "tests/lib/rules/no-prototype-builtins.js",
+    "description": "A diagnostic for a direct prototype method call offers a rewrite that passes super as an ordinary expression. Retain the diagnostic and omit the rewrite for a super receiver."
+  },
+  {
+    "pr": 21527,
+    "base": "16eb1d9eff0352fc682f021fc9c9530ecb98c658",
+    "fix": "899065e556c90ef72d96b2228182d93aa5e9570d",
+    "target": "lib/rules/no-useless-rename.js",
+    "test": "tests/lib/rules/no-useless-rename.js",
+    "description": "Removing a redundant name alias in a TypeScript import or export can also remove its inline type modifier. The fixed form should keep the specifier type-only."
+  },
+  {
+    "pr": 21495,
+    "base": "8fe3ab9d9fb37595c6780839b1f3d02f30309b02",
+    "fix": "b11bcb3675871ebffbac2088f85650718f4cf481",
+    "target": "lib/rules/no-unneeded-ternary.js",
+    "test": "tests/lib/rules/no-unneeded-ternary.js",
+    "description": "When simplifying a conditional expression with a fall back branch, an automatic replacement can remove parentheses that are required for parsing or operator precedence. Preserve the grouping that the replacement expression needs."
+  }
+]
