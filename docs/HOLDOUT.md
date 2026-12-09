@@ -8,6 +8,18 @@ The optional live patch run uses the parent commit as its workspace and runs the
 
 The two cases in `tests/repair.test.js` use a local Git repository and deterministic proposals. They confirm that a failing patch is removed before the next attempt and that exhausting the budget leaves the original commit, a clean worktree, and no draft.
 
+## Results from 9 December 2026
+
+| Evaluation | Result |
+| --- | --- |
+| Standalone lexical retrieval | Hit@5 6/10 · MRR 0.418 |
+| Standalone lexical retrieval with SIE reranking | Hit@5 4/10 · MRR 0.272 |
+| Live patch verification with GPT-6.2 Sol | 10/10 baselines reproduced · 3/10 patches verified |
+
+The standalone comparison received all ten SIE responses. In the separate NanoPi batch, the retrieval comparison fell back on #21536 and the patch pipeline fell back on #21570. The three verified fixes were #21367, #21535, and #21527, each on its first attempt. The other seven used the full three-attempt budget and produced zero drafts.
+
+The release includes the complete per-case results for both experiments.
+
 ## Reproduce
 
 Set `SIE_BASE_URL` and `SIE_RERANK_MODEL` as shown in the README, with an API key if the endpoint requires one. Then run the retrieval comparison.
