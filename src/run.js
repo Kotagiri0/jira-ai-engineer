@@ -71,6 +71,11 @@ function installScenarioHarness(worktree, source) {
     installHarnessFiles(worktree, files);
 }
 
+function repairCheckOutput(output) {
+    if (output.length <= 1600) return output;
+    return `${output.slice(0, 800)}\n[output truncated]\n${output.slice(-800)}`;
+}
+
 export async function runScenario(config, id) {
     const source = loadScenario(config, id);
     const { scenario, ticket } = source;
@@ -180,7 +185,10 @@ export async function runScenario(config, id) {
                 after.map(({ name, status, exit_code }) => ({ name, status, exit_code })));
             if (!after.length || after.some(check => check.status !== "verified")) {
                 failure = after.filter(check => check.status !== "verified").map(check => ({
-                    name: check.name, exit_code: check.exit_code, stdout: check.stdout.slice(-800), stderr: check.stderr.slice(-800)
+                    name: check.name,
+                    exit_code: check.exit_code,
+                    stdout: repairCheckOutput(check.stdout),
+                    stderr: repairCheckOutput(check.stderr)
                 }));
                 git(worktree, ["restore", "--worktree", "--", ...expectedFiles]);
                 continue;
