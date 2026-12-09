@@ -1,5 +1,22 @@
 # Verification report
 
+## Live verification on NanoPi
+
+On 9 December 2026, revision `1d95a12` ran on NanoPi with `openai/gpt-6.2-sol` through RouterAI and live Superlinked SIE Score. The NanoPi accessed the self-hosted `cross-encoder/ms-marco-MiniLM-L-6-v2` model through a loopback SSH tunnel. The three historical regressions failed as expected before the patch, then passed alongside the adjacent and upstream checks. Each verified run produced a local draft.
+
+| Ticket | SIE Score | Outcome | Wall time |
+| --- | --- | --- | ---: |
+| ESLINT-21368 | HTTP 200 | Verified on first attempt | 55.37 s |
+| ESLINT-21385 | HTTP 200 | Verified on first attempt | 48.54 s |
+| ESLINT-21436 | HTTP 200 | Verified on first attempt | 49.87 s |
+| OPS-9001 | Skipped before retrieval | Blocked before checkout | 0.03 s |
+
+The two-candidate Score smoke test returned HTTP 200 in 445 ms and ranked the relevant snippet first. In a separate same-candidate run, Hit@5 was 3/3 for lexical retrieval and 3/3 with SIE reranking. SIE scoring took 530–1,401 ms across the three examples.
+
+The archived demo uses fixture replay with live SIE.
+
+## Fixture replay
+
 Three real ESLint issues were replayed against pinned pre-fix commits. Each table row represents one complete run. Fixture mode replays fixed model proposals. Git worktree operations, regression checks, adjacent checks, and upstream rule tests execute normally.
 
 | Ticket | Patch mode | SIE | Baseline | Patched | Adjacent | Upstream | Wall time |
@@ -39,6 +56,6 @@ npm run status
 
 For Score requests and the retrieval comparison, set `SIE_BASE_URL` and `SIE_RERANK_MODEL` as shown in the README, warm the model with `npm run sie:smoke`, and run `npm run compare`.
 
-The standalone local Qwen endpoint answered a smoke prompt. The project validation used replayed patches. The demo's Jira input and draft GitHub output stay local.
+The recorded demo uses a local Jira fixture and a local PR artifact. The live verification uses the same scenario and check commands with the configured model and SIE providers.
 
 [Machine-readable evidence](evidence.json)

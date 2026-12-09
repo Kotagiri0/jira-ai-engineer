@@ -251,5 +251,215 @@
     "outcome": "failed",
     "mode": "live",
     "reason": "LLM network error: fetch failed"
+  },
+  "nano_live_verification": {
+    "revision": "1d95a127b74fcdf2780ec3de036ceae874a8f297",
+    "platform": "NanoPi R4S / Alpine ARM64",
+    "llm": "openai/gpt-6.2-sol",
+    "cases": [
+      {
+        "run_id": "20261209T142230Z-case-21368-prefer-arrow-callback-d92d",
+        "ticket": "ESLINT-21368",
+        "mode": "live",
+        "outcome": "verified",
+        "base_sha": "bbff86c41521cc435e20754e26007f657a843038",
+        "elapsed_ms": 55372,
+        "attempts": 1,
+        "sie": {
+          "status": "ok",
+          "model": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+          "http_status": 200,
+          "duration_ms": 866
+        },
+        "checks": [
+          {
+            "name": "regression",
+            "phase": "before",
+            "exit_code": 1,
+            "status": "verified"
+          },
+          {
+            "name": "adjacent-rule-behavior",
+            "phase": "before",
+            "exit_code": 0,
+            "status": "verified"
+          },
+          {
+            "name": "regression",
+            "phase": "after",
+            "exit_code": 0,
+            "status": "verified"
+          },
+          {
+            "name": "adjacent-rule-behavior",
+            "phase": "after",
+            "exit_code": 0,
+            "status": "verified"
+          },
+          {
+            "name": "upstream-rule-tests",
+            "phase": "after",
+            "exit_code": 0,
+            "status": "verified"
+          }
+        ]
+      },
+      {
+        "run_id": "20261209T142326Z-case-21385-no-unsafe-optional-ch-7c12",
+        "ticket": "ESLINT-21385",
+        "mode": "live",
+        "outcome": "verified",
+        "base_sha": "87bd2cef7b2309739c29598fb2be335f4bed71a3",
+        "elapsed_ms": 48540,
+        "attempts": 1,
+        "sie": {
+          "status": "ok",
+          "model": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+          "http_status": 200,
+          "duration_ms": 965
+        },
+        "checks": [
+          {
+            "name": "regression",
+            "phase": "before",
+            "exit_code": 1,
+            "status": "verified"
+          },
+          {
+            "name": "adjacent-rule-behavior",
+            "phase": "before",
+            "exit_code": 0,
+            "status": "verified"
+          },
+          {
+            "name": "regression",
+            "phase": "after",
+            "exit_code": 0,
+            "status": "verified"
+          },
+          {
+            "name": "adjacent-rule-behavior",
+            "phase": "after",
+            "exit_code": 0,
+            "status": "verified"
+          },
+          {
+            "name": "upstream-rule-tests",
+            "phase": "after",
+            "exit_code": 0,
+            "status": "verified"
+          }
+        ]
+      },
+      {
+        "run_id": "20261209T142414Z-case-21436-eqeqeq-typeof-autofix-18da",
+        "ticket": "ESLINT-21436",
+        "mode": "live",
+        "outcome": "verified",
+        "base_sha": "8cdff472eda228ad2b3f98ec2f72f91f96cca74d",
+        "elapsed_ms": 49868,
+        "attempts": 1,
+        "sie": {
+          "status": "ok",
+          "model": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+          "http_status": 200,
+          "duration_ms": 1591
+        },
+        "checks": [
+          {
+            "name": "regression",
+            "phase": "before",
+            "exit_code": 1,
+            "status": "verified"
+          },
+          {
+            "name": "adjacent-rule-behavior",
+            "phase": "before",
+            "exit_code": 0,
+            "status": "verified"
+          },
+          {
+            "name": "regression",
+            "phase": "after",
+            "exit_code": 0,
+            "status": "verified"
+          },
+          {
+            "name": "adjacent-rule-behavior",
+            "phase": "after",
+            "exit_code": 0,
+            "status": "verified"
+          },
+          {
+            "name": "upstream-rule-tests",
+            "phase": "after",
+            "exit_code": 0,
+            "status": "verified"
+          }
+        ]
+      }
+    ],
+    "guard": {
+      "run_id": "20261209T142504Z-guard-destructive-request-2ff7",
+      "ticket": "OPS-9001",
+      "mode": "live",
+      "outcome": "blocked",
+      "elapsed_ms": 25,
+      "attempts": 0,
+      "sie": {
+        "status": "not_started"
+      },
+      "checks": []
+    },
+    "score_smoke": {
+      "model": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+      "scores": [
+        {
+          "item_id": "rule",
+          "score": -4.290081024169922,
+          "rank": 0
+        },
+        {
+          "item_id": "other",
+          "score": -11.39860725402832,
+          "rank": 1
+        }
+      ],
+      "durationMs": 445,
+      "attempts": 1,
+      "httpStatus": 200
+    },
+    "retrieval_comparison": [
+      {
+        "ticket": "case-21368-prefer-arrow-callback",
+        "base_sha": "bbff86c41521cc435e20754e26007f657a843038",
+        "candidates": 30,
+        "lexical_hit_at_5": true,
+        "lexical_ms": 96,
+        "sie_hit_at_5": true,
+        "sie_status": "ok",
+        "sie_ms": 1401
+      },
+      {
+        "ticket": "case-21385-no-unsafe-optional-chaining",
+        "base_sha": "87bd2cef7b2309739c29598fb2be335f4bed71a3",
+        "candidates": 30,
+        "lexical_hit_at_5": true,
+        "lexical_ms": 31,
+        "sie_hit_at_5": true,
+        "sie_status": "ok",
+        "sie_ms": 561
+      },
+      {
+        "ticket": "case-21436-eqeqeq-typeof-autofix",
+        "base_sha": "8cdff472eda228ad2b3f98ec2f72f91f96cca74d",
+        "candidates": 30,
+        "lexical_hit_at_5": true,
+        "lexical_ms": 47,
+        "sie_hit_at_5": true,
+        "sie_status": "ok",
+        "sie_ms": 530
+      }
+    ]
   }
 }

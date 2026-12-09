@@ -17,3 +17,5 @@ Jira AI Engineer takes a Jira-style bug report, identifies relevant source via l
 The demo covers three issues from the public ESLint repository and one destructive ticket rejected before any action. All three replayed patches passed regression, adjacent, and upstream checks. The demo uses a local Jira fixture and a local PR artifact.
 
 The SIE endpoint was exercised with live Score responses. The report includes same-candidate top-five and latency measurements.
+
+The later NanoPi live run used GPT-6.2 Sol and a self-hosted Superlinked SIE Score endpoint together. All three tickets verified, and the guard rejected OPS-9001 before checkout. The report links the live run results and same-candidate comparison.
