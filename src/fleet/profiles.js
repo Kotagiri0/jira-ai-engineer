@@ -1,10 +1,16 @@
 export const templates = {
-    general: { name: "General maintenance", tools: ["node"], description: "JavaScript maintenance and regression checks." },
-    web: { name: "Web development", tools: ["node", "python", "chromium"], description: "Frontend, browser and API work." },
-    mobile: { name: "Mobile development", tools: ["node", "java"], description: "React Native and Java tooling. Android SDK and iOS tooling are separate." }
+    general: { name: "General maintenance", tools: ["node"], description: "JavaScript maintenance and regression checks.", keywords: [] },
+    web: { name: "Web development", tools: ["node", "python", "chromium"], description: "Frontend, browser and API work.",
+        keywords: ["browser", "chromium", "frontend", "css", "html", "react", "playwright", "ui"] },
+    mobile: { name: "Mobile development", tools: ["node", "java"], description: "React Native and Java tooling. Android SDK and iOS tooling are separate.",
+        keywords: ["android", "ios", "react native", "expo", "mobile", "gradle", "kotlin", "swift"] }
 };
 
-export const toolNames = { node: "Node.js", python: "Python", go: "Go", java: "Java", chromium: "Chromium" };
+export const toolNames = {
+    node: "Node.js", python: "Python", go: "Go", java: "Java", chromium: "Chromium",
+    rust: "Rust & Cargo", cpp: "C/C++ build tools", ruby: "Ruby", php: "PHP CLI",
+    sqlite: "SQLite", postgres: "PostgreSQL client", redis: "Redis CLI", jq: "jq"
+};
 export const agentNames = { fixture: "Fixture replay", codex: "Codex", claude: "Claude Code", openrouter: "OpenRouter API", opencode: "OpenCode" };
 export const accountNames = { codex: "OpenAI (Codex)", claude: "Anthropic (Claude Code)", openrouter: "OpenRouter" };
 export function accountType(agent) {

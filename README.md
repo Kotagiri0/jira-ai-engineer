@@ -15,6 +15,8 @@ Run `npm ci --ignore-scripts --omit=optional` once, then `npm run panel` to mana
 
 For a hosted panel, see [Adding a node to Railway](docs/RAILWAY.md). The panel can install a Linux worker over SSH. Workers connect over outbound HTTPS and can keep their OpenRouter credentials on the worker host.
 
+Open **Nodes → New template** to [build a reusable worker profile](docs/FLEET.md#node-templates) with runtime tools, agent, account, model and routing keywords. Duplicate a built-in template or use **Save as template** on an existing node.
+
 In **Tickets → Change repository**, enter a GitHub `owner/repo` or HTTPS URL to [choose the source for new fleet jobs](docs/FLEET.md#source-repository). The bundled checks require the pinned ESLint commits. The demo PR destination is configured separately.
 
 ## Run locally

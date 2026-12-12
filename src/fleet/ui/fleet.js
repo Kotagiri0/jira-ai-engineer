@@ -1,3 +1,5 @@
+import { matchingKeywords } from "./keywords.js";
+
 const app = document.querySelector("#app");
 const notice = document.querySelector("#notification");
 const icons = {
@@ -165,8 +167,30 @@ const elapsed = job => {
     return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 };
 
+const nodeProfile = node => node.profile ?? state.templates[node.template];
+
+function templateLibrary() {
+    const entries = Object.entries(state.templates).sort(([, a], [, b]) => Number(Boolean(b.custom)) - Number(Boolean(a.custom)));
+    return `<aside class="surface aside" aria-label="Node templates">
+        <div class="template-heading"><h2>Node templates</h2>${button("New template", "new-template", "", "", "plus")}</div>
+        ${entries.map(([id, template]) => {
+            const agent = template.custom ? state.agentNames[template.agent] : "";
+            const details = [agent, ...template.tools.map(tool => state.toolNames[tool])].filter(Boolean);
+            return `<div class="template-line" role="group" aria-label="${h(template.name)}">
+                ${icon(template.custom ? "fleet" : id)}
+                <div><h3>${h(template.name)}</h3><p>${h(details.join(" · "))}</p>
+                    <div class="actions">
+                        ${button("Use template", "new-node", id)}
+                        ${template.custom ? button("Edit", "edit-template", id) : ""}
+                        ${button("Duplicate", "copy-template", id)}
+                    </div>
+                </div>
+            </div>`;
+        }).join("")}</aside>`;
+}
+
 function fleetView() {
-    const { nodes, openJobs, accounts, templates, agentNames, toolNames } = state;
+    const { nodes, openJobs, accounts, agentNames, toolNames } = state;
     const counts = [
         [nodes.filter(node => !node.blocker && !node.waitingFor).length, "Ready now"],
         [nodes.filter(activeRun).length, "Running"],
@@ -176,7 +200,7 @@ function fleetView() {
     const rows = nodes.map(node => {
         const job = activeRun(node) ?? state.jobs.find(job => job.nodeId === node.id);
         const account = byId(accounts, node.accountId);
-        const meta = [agentNames[node.agent], node.model ?? account?.model, templates[node.template].name, ...node.tools.map(tool => toolNames[tool])].filter(Boolean);
+        const meta = [agentNames[node.agent], node.model ?? account?.model, nodeProfile(node).name, ...node.tools.map(tool => toolNames[tool])].filter(Boolean);
         const activity = job ? `<a class="activity-link" href="#jobs/${job.id}">
             ${icon("activity")}${h(job.ticket.key)} · ${job.status === "running" ? h(job.progress?.at(-1)?.title ?? "Starting") : h(labels[job.status]?.[0])}
             <span>${stamp(job.createdAt)}</span>${icon("next")}</a>` : "";
@@ -193,11 +217,7 @@ function fleetView() {
         const text = `<strong>${count}</strong><span>${label}</span>`;
         return href ? `<a href="${href}">${text}</a>` : `<div>${text}</div>`;
     }).join("")}</div>
-        <div class="columns">${main}
-            <aside class="surface aside"><h2>Node templates</h2>${Object.entries(templates).map(([id, template]) =>
-                `<div class="template-line">${icon(id)}${button(template.name, "new-node", id, "", "plus")}
-                    <p>${h(template.tools.map(tool => toolNames[tool]).join(" · "))}</p></div>`).join("")}</aside>
-        </div>`;
+        <div class="columns">${main}${templateLibrary()}</div>`;
 }
 
 const filters = {
@@ -266,7 +286,7 @@ function routeView() {
     return surface("Ticket classifier", list([
         row("Jev via OpenRouter", state.classifier ? h(state.classifier.model) : state.jevConfigured ? "Using the OpenRouter environment key" : "Select an OpenRouter account to enable model routing.",
             state.jevConfigured ? status("Configured", "good") : status("Optional")),
-        row("Template rules", "Use ticket text to choose a matching profile when Jev is unavailable.", status("Fallback")),
+        row("Template rules", "When Jev is unavailable, the most matching custom keywords win. Ties favor the least busy eligible worker. With no matches, the built-in rules apply.", '<a href="#fleet">Node templates</a>'),
         row("Manual routing", "Review undecided tickets and assign an eligible worker from the ticket queue.", `<a class="button" href="#jobs">Open queue</a>`)
     ]));
 }
@@ -311,49 +331,136 @@ function showEditor(title, description, body, kind, id = "", focus = true) {
     }
 }
 
+function toolPicker() {
+    return `<fieldset class="runtime-tools"><legend>Runtime tools</legend>
+        <p class="field-help">Node.js and Git are included. Docker installs your selections during the build. Local workers need these tools on their PATH.</p>
+        <div id="tools-field">${Object.entries(state.toolNames).filter(([id]) => id !== "node")
+            .map(([id, name]) => check(name, "tools", id, false)).join("")}</div></fieldset>`;
+}
+
+function agentPicker() {
+    return `<div class="form-grid">${select("Agent", "agent", Object.entries(state.agentNames), "fixture")}
+        <div id="account-field"></div></div><div id="node-model" hidden></div>`;
+}
+
+function applyDefaults(form, profile) {
+    form.elements.agent.value = profile.agent ?? "fixture";
+    for (const input of form.querySelectorAll('[name="tools"]')) input.checked = profile.tools.includes(input.value);
+    updateNodeAccount(form, profile);
+    if (form.dataset.form === "node") {
+        form.dataset.revision = profile.revision ?? "";
+        form.querySelector("#template-description").textContent = profile.description;
+    }
+}
+
 function nodeForm(template = "general") {
     showEditor("Create a node", "Start from a template and choose the tools to install.", form("node", `
         <div class="form-grid">${field("Node name", "name", "", 'required maxlength="64" placeholder="e.g. web-worker-01"')}
-        ${select("Template", "template", Object.entries(state.templates).map(([id, item]) => [id, item.name]), template)}
-        ${select("Agent", "agent", Object.entries(state.agentNames), "fixture")}
-        <div id="account-field"></div></div><div id="node-model" hidden></div>
+        ${select("Template", "template", Object.entries(state.templates).map(([id, item]) => [id, item.name]), template)}</div>
         <p id="template-description" class="field-help"></p>
-        <fieldset><legend>Runtime tools</legend><div class="options" id="tools-field"></div></fieldset>`,
+        ${agentPicker()}${toolPicker()}`,
     "Save node"), "node");
-    const box = document.querySelector("#editor form");
-    updateNodeTools(box);
-    updateNodeAccount(box);
+    applyDefaults(document.querySelector("#editor form"), state.templates[template]);
 }
 
-function updateNodeTools(form) {
-    const template = state.templates[form.elements.template.value];
-    document.querySelector("#template-description").textContent = template.description;
-    document.querySelector("#tools-field").innerHTML = Object.entries(state.toolNames).map(([id, name]) =>
-        id === "node" ? '<span class="field-help">Node.js is included</span>' : check(name, "tools", id, template.tools.includes(id))).join("");
-}
-
-function updateNodeAccount(form) {
+function updateNodeAccount(form, profile = {}) {
     const agent = form.elements.agent.value;
+    const building = form.dataset.form === "template";
     const accounts = state.accounts.filter(account => account.enabled && account.agent === accountType(agent));
-    const model = document.querySelector("#node-model");
-    model.hidden = !accounts.length || accountType(agent) !== "openrouter";
-    model.innerHTML = model.hidden ? "" : modelField("", true);
-    document.querySelector("#account-field").innerHTML = agent === "fixture" ? "" :
-        accounts.length ? select("Provider account", "accountId", accounts.map(account => [account.id, account.name]))
-            : '<p class="field-help">Add or enable a matching account in <a href="#account">Accounts</a> first.</p>';
-    form.querySelector('[type="submit"]').disabled = agent !== "fixture" && !accounts.length;
+    const model = form.querySelector("#node-model");
+    model.hidden = agent === "fixture" || (!building && !accounts.length);
+    model.innerHTML = model.hidden ? "" : modelField(profile.model ?? "", true, accountType(agent) === "openrouter");
+    const picker = form.querySelector("#account-field");
+    picker.hidden = agent === "fixture";
+    const options = accounts.map(account => [account.id, account.name]);
+    const available = !profile.accountId || accounts.some(account => account.id === profile.accountId);
+    if (building) options.unshift(["", "Choose when creating a node"]);
+    else if (accounts.length && (!available || !profile.accountId)) options.unshift(["", "Choose an enabled account"]);
+    picker.innerHTML = agent === "fixture" ? "" : options.length
+        ? select(building ? "Default account" : "Provider account", "accountId", options, available ? profile.accountId : "") +
+            (available ? "" : '<p class="worker-help">The saved account is unavailable.</p>')
+        : '<p class="field-help">Add or enable a matching account in <a href="#account">Accounts</a> first.</p>';
+    if (building && picker.querySelector("select")) picker.querySelector("select").required = false;
+    form.querySelector('[type="submit"]').disabled = !building && agent !== "fixture" && !accounts.length;
+}
+
+const selectedTools = data => ["node", ...data.getAll("tools")];
+const keywordList = value => [...new Set(value.split(",").map(word => word.trim().toLowerCase().replace(/\s+/g, " ")).filter(Boolean))];
+
+function templateForm(profile = { tools: [] }, id = "") {
+    const name = !id && profile.name ? `${profile.name.slice(0, 57)} (copy)` : profile.name ?? "";
+    const usage = state.nodes.filter(node => node.template === id).length;
+    const intro = id ? `${usage} ${usage === 1 ? "node uses" : "nodes use"} this template. Changes apply only to new nodes.`
+        : "Save a reusable configuration for new nodes. You can override the defaults during setup.";
+    showEditor(id ? "Edit node template" : "New node template", intro, `
+        <form data-form="template" data-id="${h(id)}" data-revision="${id ? profile.revision : ""}">
+            <div class="builder">
+                <div class="builder-fields">
+                    ${field("Template name", "name", name, 'required maxlength="64" placeholder="e.g. Data engineering"')}
+                    <label>Description<textarea name="description" rows="2" maxlength="320" placeholder="What kind of tickets should these workers handle?">${h(profile.description)}</textarea></label>
+                    ${agentPicker()}
+                    ${toolPicker()}
+                    <div>${field("Routing keywords", "keywords", profile.keywords?.join(", "), 'maxlength="1200" placeholder="postgres, data pipeline, migration"')}
+                        <p class="field-help">Separate up to 24 words or phrases with commas. Jev sees the description and keywords. If Jev is unavailable, the panel matches keywords against the ticket title, description and labels.</p>
+                    </div>
+                </div>
+                <aside class="builder-preview" aria-label="Template preview">
+                    <h3>Node preview</h3><div id="template-preview"></div>
+                    <div class="keyword-test">${field("Test a ticket", "sample", "", 'maxlength="500" placeholder="Paste a title or label"')}
+                        <p id="keyword-result" role="status" class="field-help"></p>
+                    </div>
+                </aside>
+            </div>
+            <div class="form-error" role="alert" hidden></div>
+            <div class="actions builder-actions">
+                <button class="primary" type="submit">Save template</button>
+                <button type="submit" value="create">Save and create node</button>
+                ${id ? button("Delete template", "delete-template", id, "danger") : ""}
+            </div>
+        </form>`, "template", id);
+    const form = document.querySelector('[data-form="template"]');
+    applyDefaults(form, profile);
+    previewTemplate(form);
+}
+
+function previewTemplate(form) {
+    const data = new FormData(form);
+    const agent = data.get("agent");
+    const account = byId(state.accounts, data.get("accountId"));
+    const tools = selectedTools(data).map(id => state.toolNames[id]);
+    const keywords = keywordList(data.get("keywords"));
+    const details = [
+        ["Template", data.get("name").trim() || "Untitled template"],
+        ["Agent", state.agentNames[agent]],
+        ...(agent === "fixture" ? [] : [
+            ["Account", account?.name ?? "Choose on creation"],
+            ["Model", data.get("model")?.trim() || account?.model || "Account default"]
+        ]),
+        ["Runtime", tools.join(" · ")],
+        ["Routing", keywords.join(", ") || "No keywords"]
+    ];
+    form.querySelector("#template-preview").innerHTML = `<dl>${details.map(([title, value]) =>
+        `<dt>${title}</dt><dd>${h(value)}</dd>`).join("")}</dl>`;
+    const sample = data.get("sample").trim();
+    const matches = matchingKeywords(keywords, sample);
+    const invalid = keywords.length > 24 || keywords.some(word => word.length > 48);
+    form.elements.keywords.setCustomValidity(invalid ? "Use up to 24 keywords of at most 48 characters each." : "");
+    form.querySelector("#keyword-result").textContent = invalid ? form.elements.keywords.validationMessage
+        : !sample ? "Test keyword matches without sending a ticket to Jev."
+        : matches.length ? `Matched “${matches.join("”, “")}”` : "No matching keywords.";
 }
 
 function manageNode(id) {
     const node = byId(state.nodes, id);
     if (!node) return;
     const candidates = state.accounts.filter(account => account.agent === accountType(node.agent));
-    showEditor(node.name, [state.templates[node.template].name, state.agentNames[node.agent], ...node.tools.map(tool => state.toolNames[tool])].join(" · "), `
+    showEditor(node.name, [nodeProfile(node).name, state.agentNames[node.agent], ...node.tools.map(tool => state.toolNames[tool])].join(" · "), `
         <div class="detail-grid">
             <div id="worker-info">${workerInfo(node)}</div>
+            <div>${button("Save as template", "node-template", node.id, "", "copy")}</div>
             ${candidates.length && !node.setup?.running ? form("node-account", select("Provider account", "accountId",
                 candidates.map(account => [account.id, account.name + (account.enabled ? "" : " (disabled)")]), node.accountId) +
-                (accountType(node.agent) === "openrouter" ? modelField(node.model, true) : ""), "Save worker settings", id) : ""}
+                modelField(node.model, true, accountType(node.agent) === "openrouter"), "Save worker settings", id) : ""}
             ${node.paired ? `<div class="revoke">${button("Revoke worker access", "revoke", id, "danger")}</div>` : ""}
         </div>`, "manage-node", id);
     editor.installing = Boolean(node.setup?.running);
@@ -423,7 +530,7 @@ function pairing(data) {
 function modelField(value = "", optional = false, browse = true) {
     return `<div class="model-field">
         <div class="model-control">${field(optional ? "Node model override" : "Default model", "model", value,
-            optional ? 'maxlength="200" placeholder="Use the account default"' : 'maxlength="200" required')}
+            optional ? `maxlength="${browse ? 200 : 120}" placeholder="Use the account default"` : 'maxlength="200" required')}
             <button type="button" data-action="browse-models" aria-expanded="false"${browse ? "" : " hidden"}>Browse models</button>
         </div>
         <section class="model-browser" aria-label="OpenRouter model browser" hidden></section>
@@ -530,9 +637,11 @@ function chooseModel(fieldset, id) {
     panel.replaceChildren();
     fieldset.querySelector('[data-action="browse-models"]').setAttribute("aria-expanded", "false");
     form.elements.model.focus();
+    if (form.dataset.form === "template") previewTemplate(form);
 }
 
 app.addEventListener("input", event => {
+    if (event.target.form?.dataset.form === "template") previewTemplate(event.target.form);
     if (event.target.matches("[data-model-query]")) renderModels(event.target.closest(".model-browser"), 0);
     if (event.target.matches(".queue-search input")) {
         jobQuery = event.target.value;
@@ -883,9 +992,14 @@ app.addEventListener("change", event => {
         form.elements.outputRate.value = "";
     }
     if (event.target.closest(".model-browser")) renderModels(event.target.closest(".model-browser"), 0);
-    if (form?.dataset.form !== "node") return;
-    if (event.target.name === "template") updateNodeTools(form);
+    if (!["node", "template"].includes(form?.dataset.form)) return;
+    if (event.target.name === "template") {
+        const profile = state.templates[form.elements.template.value];
+        if (!profile) return notify("That template was removed. Reopen Create node.", true);
+        applyDefaults(form, profile);
+    }
     if (event.target.name === "agent") updateNodeAccount(form);
+    if (form.dataset.form === "template") previewTemplate(form);
 });
 
 app.addEventListener("submit", async event => {
@@ -895,7 +1009,7 @@ app.addEventListener("submit", async event => {
     if (element.dataset.busy) return;
     const data = new FormData(element);
     const values = Object.fromEntries(data);
-    const submit = element.querySelector("button[type=submit]");
+    const submit = event.submitter ?? element.querySelector("button[type=submit]");
     const errorBox = element.querySelector(".form-error");
     if (submit.disabled) return;
     element.dataset.busy = "true";
@@ -910,8 +1024,23 @@ app.addEventListener("submit", async event => {
                 await post("/api/login", values);
                 await refresh();
                 return;
+            case "template": {
+                const saved = await post(id ? `/api/templates/${id}` : "/api/templates", {
+                    name: values.name.trim(), description: values.description.trim(), agent: values.agent,
+                    tools: selectedTools(data), keywords: keywordList(values.keywords),
+                    accountId: values.accountId || null, model: values.model?.trim() || null,
+                    revision: Number(element.dataset.revision)
+                });
+                await refresh();
+                if (!element.isConnected) return;
+                if (submit.value === "create") nodeForm(saved.id);
+                else closeEditor();
+                notify("Template saved");
+                return;
+            }
             case "node": {
-                const created = await post("/api/nodes", { ...values, tools: ["node", ...data.getAll("tools")] });
+                const created = await post("/api/nodes", { ...values, tools: selectedTools(data),
+                    templateRevision: Number(element.dataset.revision) || undefined });
                 await refresh();
                 manageNode(created.id);
                 return;
@@ -1020,6 +1149,21 @@ app.addEventListener("click", async event => {
                 document.querySelector('.filters [aria-pressed="true"]')?.focus({ preventScroll: true });
                 break;
             case "new-node": nodeForm(id || "general"); break;
+            case "new-template": templateForm(); break;
+            case "edit-template": templateForm(state.templates[id], id); break;
+            case "copy-template": templateForm(state.templates[id]); break;
+            case "node-template": {
+                const node = byId(state.nodes, id);
+                templateForm({ ...nodeProfile(node), ...node });
+                break;
+            }
+            case "delete-template":
+                if (!window.confirm("Delete this template? Existing nodes will keep their settings and routing keywords.")) break;
+                await post(`/api/templates/${id}/remove`, { revision: Number(target.form.dataset.revision) });
+                closeEditor();
+                await refresh();
+                notify("Template deleted");
+                break;
             case "manage-node": manageNode(id); break;
             case "ssh-setup": sshForm(id); break;
             case "browse-models": await browseModels(target.closest(".model-field")); break;

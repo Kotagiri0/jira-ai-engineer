@@ -66,6 +66,41 @@ function record(list, key, label) {
     return value;
 }
 
+function runtimeTools(tools) {
+    requireThat(Array.isArray(tools) && tools.every(tool => typeof tool === "string" && own(toolNames, tool)), "Choose valid tools.");
+    return [...new Set(["node", ...tools])];
+}
+
+function agentSettings(data, { agent, accountId, model }, optionalAccount = false) {
+    requireThat(typeof agent === "string" && own(agentNames, agent), "Choose a valid agent.");
+    const account = accountId ? record(data.accounts, accountId, "Provider account") : null;
+    if (account) {
+        requireThat(account.enabled && account.agent === accountType(agent), "Choose an enabled account for this agent.");
+    } else {
+        requireThat(optionalAccount || agent === "fixture", "Choose a provider account for this agent.");
+    }
+    let override = null;
+    if (model) {
+        requireThat(agent !== "fixture", "Fixture replay does not use a model.");
+        override = accountType(agent) === "openrouter" ? routerModel(model) : text(model, "model");
+        requireThat(agent !== "codex" || account?.budget == null || account.model === override,
+            "A capped Codex account requires its default model to track token costs.");
+    }
+    return { agent, accountId: account?.id ?? null, model: override };
+}
+
+function templateCatalog(data) {
+    return { ...templates, ...data.customTemplates };
+}
+
+function editableTemplate(data, templateId, revision) {
+    requireThat(!own(templates, templateId), "Built-in templates are read-only. Make a copy to customize one.", 409);
+    requireThat(own(data.customTemplates ?? {}, templateId), "Template not found.", 404);
+    const current = data.customTemplates[templateId];
+    requireThat(revision === current.revision, "This template has changed. Reopen it to get the latest settings.", 409);
+    return current;
+}
+
 function workerBlocker(data, node, job) {
     if (!node.credential) return "Choose a setup method to connect this worker.";
     if (node.paused) return "This worker is paused. Resume it in Nodes.";
@@ -80,6 +115,7 @@ function workerBlocker(data, node, job) {
     if (!account?.enabled) return "Select an enabled provider account in the node settings.";
     if (account.workerKey && !node.hasOpenRouterKey) return "Set OPENROUTER_API_KEY on this worker and restart it.";
     if (account.budget == null) return null;
+    if (node.agent === "codex" && node.model && node.model !== account.model) return "Use the capped Codex account’s default model to track token costs.";
     const usage = accountUsage(data.jobs, account.id);
     if (usage.spent >= account.budget) return "Monthly spending cap reached. Review the limit in Accounts.";
     if (usage.unpriced) return "A previous run has no cost data. This capped account is on hold.";
@@ -136,7 +172,7 @@ export class FleetService {
                 ? "Waiting for the current run to finish." : "Waiting for another run on this capped account to finish.";
         }
         return {
-            ...view, scenarios: this.scenarios, templates, toolNames, agentNames, accountNames,
+            ...view, scenarios: this.scenarios, templates: templateCatalog(data), toolNames, agentNames, accountNames,
             defaultJevModel, jevEnvConfigured: Boolean(this.config.env.OPENROUTER_API_KEY),
             jiraConfigured: Boolean(this.jira),
             sourceRepository: this.sourceRepository,
@@ -147,20 +183,53 @@ export class FleetService {
         };
     }
 
+    saveTemplate(body, templateId) {
+        const name = text(body.name, "template name", 64);
+        const description = body.description ? text(body.description, "description", 320) : "";
+        const words = body.keywords ?? [];
+        requireThat(Array.isArray(words) && words.length <= 24, "Use up to 24 routing keywords.");
+        const keywords = [...new Set(words.map(word => text(word, "routing keyword", 48).toLowerCase().replace(/\s+/g, " ")))];
+        const tools = runtimeTools(body.tools);
+        return this.store.change(data => {
+            const previous = templateId && editableTemplate(data, templateId, body.revision);
+            requireThat(!Object.entries(templateCatalog(data)).some(([key, item]) =>
+                key !== templateId && item.name.toLowerCase() === name.toLowerCase()), "A template already has this name.", 409);
+            const key = templateId ?? id();
+            const revision = (previous?.revision ?? 0) + 1;
+            data.customTemplates ??= {};
+            data.customTemplates[key] = {
+                name, description, tools, keywords, revision, custom: true,
+                ...agentSettings(data, { agent: "fixture", ...body }, true)
+            };
+            return { id: key, revision };
+        });
+    }
+
+    deleteTemplate(templateId, revision) {
+        return this.store.change(data => {
+            editableTemplate(data, templateId, revision);
+            delete data.customTemplates[templateId];
+            return {};
+        });
+    }
+
     createNode(body) {
         const name = text(body.name, "node name", 64);
-        const { template, agent, accountId } = body;
-        requireThat(own(templates, template) && own(agentNames, agent), "Choose a template and an agent.");
-        requireThat(Array.isArray(body.tools) && body.tools.every(tool => typeof tool === "string" && own(toolNames, tool)), "Choose valid tools.");
+        const { template } = body;
         return this.store.change(data => {
-            if (agent !== "fixture") {
-                const account = record(data.accounts, accountId, "Provider account");
-                requireThat(account.agent === accountType(agent), "Choose an account for the selected agent.");
-            }
+            const catalog = templateCatalog(data);
+            requireThat(typeof template === "string" && own(catalog, template), "Choose an existing template.");
+            const profile = catalog[template];
+            requireThat(body.templateRevision == null || body.templateRevision === profile.revision,
+                "The template has changed. Reselect it to load the new defaults.", 409);
+            const agent = body.agent ?? profile.agent ?? "fixture";
+            const defaults = agent === profile.agent ? profile : {};
             const node = {
-                id: id(), name, template, agent, tools: [...new Set(["node", ...body.tools])],
-                accountId: agent === "fixture" ? null : accountId,
-                model: accountType(agent) === "openrouter" && body.model ? routerModel(body.model) : null,
+                id: id(), name, template, tools: runtimeTools(body.tools ?? profile.tools),
+                ...agentSettings(data, { agent, accountId: body.accountId ?? defaults.accountId,
+                    model: body.model === undefined ? defaults.model : body.model }),
+                // Preserve routing and display metadata even after the template is edited or removed.
+                profile: { name: profile.name, description: profile.description, keywords: profile.keywords, revision: profile.revision },
                 createdAt: clock(),
                 lastSeen: null, paused: false, pairing: null, credential: null
             };
@@ -184,10 +253,8 @@ export class FleetService {
                 return { paused: node.paused };
             }
             if (action === "account") {
-                const account = record(data.accounts, body.accountId, "Provider account");
-                requireThat(account.agent === accountType(node.agent), "Choose an account for the node's agent.");
-                node.accountId = account.id;
-                if (body.model !== undefined) node.model = account.agent === "openrouter" && body.model ? routerModel(body.model) : null;
+                Object.assign(node, agentSettings(data, { agent: node.agent, accountId: body.accountId,
+                    model: body.model === undefined ? node.model : body.model }));
                 return {};
             }
             requireThat(action === "revoke", "Unknown node action.", 404);

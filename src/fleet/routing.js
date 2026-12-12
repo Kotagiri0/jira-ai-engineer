@@ -1,20 +1,20 @@
 import { templates } from "./profiles.js";
+import { matchingKeywords } from "./ui/keywords.js";
 
 export const defaultJevModel = "~typesafe/jev-latest";
 
-const profiles = {
-    mobile: /\b(android|ios|react native|expo|mobile|gradle|kotlin|swift)\b/i,
-    web: /\b(browser|chromium|frontend|css|html|react|playwright|ui)\b/i
-};
+function describe(node) {
+    const profile = node.profile ?? templates[node.template];
+    return [profile.name, profile.description, profile.keywords.join(", "),
+        `Tools: ${node.tools.join(", ")}`, `Agent: ${node.agent}`].filter(Boolean).join(" · ");
+}
 
 export async function chooseNode(ticket, nodes, { key, model = defaultJevModel, fetcher = fetch } = {}) {
     if (!nodes.length) return { method: "waiting", reason: "No connected node has the required tools and an eligible account." };
     if (nodes.length === 1) return { method: "eligible", nodeId: nodes[0].id, reason: "Only eligible node." };
     if (key) {
         try {
-            const criteria = Object.fromEntries(nodes.slice(0, 100).map(node => [
-                node.id, `${templates[node.template].name}. Tools: ${node.tools.join(", ")}. Agent: ${node.agent}.`
-            ]));
+            const criteria = Object.fromEntries(nodes.slice(0, 100).map(node => [node.id, describe(node)]));
             criteria.review = "None of the nodes is a good match for the ticket.";
             const response = await fetcher("https://openrouter.ai/api/alpha/decisions", {
                 method: "POST",
@@ -45,8 +45,20 @@ export async function chooseNode(ticket, nodes, { key, model = defaultJevModel, 
 }
 
 function fallback(ticket, nodes, prefix = "") {
-    const text = [ticket.title, ticket.description, ...ticket.labels].join(" ");
-    const template = Object.keys(profiles).find(name => profiles[name].test(text)) ?? "general";
+    const text = [ticket.title, ticket.description, ...(ticket.labels ?? [])].join(" ");
+    // Eligible candidates already arrive in increasing load order. Prefer the
+    // most specific custom match and keep that order when scores tie.
+    let best;
+    for (const candidate of nodes) {
+        if (Object.hasOwn(templates, candidate.template)) continue;
+        const matches = matchingKeywords(candidate.profile.keywords, text);
+        if (matches.length > (best?.matches.length ?? 0)) best = { candidate, matches };
+    }
+    if (best) return {
+        method: "rules", nodeId: best.candidate.id,
+        reason: `${prefix}Matched ${best.candidate.profile.name} on ${best.matches.join(", ")}.`
+    };
+    const template = ["mobile", "web"].find(name => matchingKeywords(templates[name].keywords, text).length) ?? "general";
     const node = nodes.find(candidate => candidate.template === template);
     return node
         ? { method: "rules", nodeId: node.id, reason: `${prefix}Matched the ${templates[template].name} profile.` }

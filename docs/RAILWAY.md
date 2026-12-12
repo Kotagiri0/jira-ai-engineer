@@ -14,6 +14,8 @@ Open the dashboard’s HTTPS address. Use the dashboard service’s `JAI_ADMIN_T
 
 The bundled samples need the pinned ESLint revisions. **Tickets → Change repository** sets the source for future jobs. See [Source repository](FLEET.md#source-repository) before switching to another project.
 
+For repeatable worker setups, start with **Nodes → New template**. Choose the tools, agent, provider account, model and routing keywords, then select **Save and create node**. See [Node templates](FLEET.md#node-templates) for a worked example. Existing nodes keep their settings when you edit a template.
+
 ## Set up a Linux worker with SSH
 
 Use a server you administer with a public IPv4 address or a hostname that resolves to public IPv4 addresses. SSH must accept password authentication for root or a user with passwordless sudo. The installer can install Docker on Debian or Ubuntu. On other Linux distributions, install and start Docker first. The server needs access to its package repositories, Docker Hub, npm, GitHub and the panel.

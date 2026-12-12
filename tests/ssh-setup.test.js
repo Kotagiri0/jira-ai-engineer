@@ -70,7 +70,8 @@ test("SSH setup streams the build context, starts a worker and verifies enrollme
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     const config = loadConfig({ env: { JAI_RUNTIME_ROOT: dir, JAI_ADMIN_TOKEN: token() } });
     const fleet = new FleetService(config, new FleetState(config));
-    const { id } = fleet.createNode({ name: "Linux", template: "general", agent: "fixture", tools: ["node", "python"] });
+    const template = fleet.saveTemplate({ name: "Database tests", tools: ["python", "postgres", "jq"] });
+    const { id } = fleet.createNode({ name: "Linux", template: template.id });
     const write = (file, contents) => fs.writeFileSync(path.join(dir, file), "#!/bin/sh\n" + contents, { mode: 0o700 });
     // The test shell can only find these executables. Never call system Docker, sudo or apt.
     fs.symlinkSync("/bin/sh", path.join(dir, "sh"));
@@ -135,7 +136,7 @@ test("SSH setup streams the build context, starts a worker and verifies enrollme
     assert.equal(url, origin);
     assert.equal(nodeId, id);
     const args = fs.readFileSync(path.join(dir, "commands"), "utf8");
-    assert.match(args, /JAI_AGENT=fixture --build-arg JAI_TOOLS=node python/);
+    assert.match(args, /JAI_AGENT=fixture --build-arg JAI_TOOLS=node python postgres jq/);
     assert.match(args, /--restart unless-stopped/);
     const archive = execFileSync("tar", ["-tzf", path.join(dir, "upload.tgz")], { encoding: "utf8" });
     for (const name of ["Dockerfile.worker", "bin/jai.js", "config/default.json", "src/fleet/worker.js", "fixtures/"]) {

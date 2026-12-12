@@ -10,6 +10,14 @@ RUN set -eu; \
         go) set -- "$@" golang-go ;; \
         java) set -- "$@" openjdk-17-jdk-headless ;; \
         chromium) set -- "$@" chromium ;; \
+        rust) set -- "$@" rustc cargo gcc libc6-dev ;; \
+        cpp) set -- "$@" build-essential cmake ;; \
+        ruby) set -- "$@" ruby-full ;; \
+        php) set -- "$@" php-cli ;; \
+        sqlite) set -- "$@" sqlite3 ;; \
+        postgres) set -- "$@" postgresql-client ;; \
+        redis) set -- "$@" redis-tools ;; \
+        jq) set -- "$@" jq ;; \
         *) exit 1 ;; \
       esac; \
     done; \

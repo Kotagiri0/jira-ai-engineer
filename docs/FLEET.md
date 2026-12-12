@@ -15,7 +15,23 @@ Install the panel dependencies once with `npm ci --ignore-scripts --omit=optiona
 4. When the node is online, go to **Tickets** and submit a fixture. For example, choose the `eqeqeq` scenario. The first run downloads the pinned ESLint revision and installs its dependencies.
 5. Open **Details** on the verified job to review checks and download the draft PR body and patch. The guardrail fixture demonstrates a blocked job.
 
-### Source repository
+## Node templates
+
+1. In **Nodes → Node templates**, select **New template** or **Duplicate**. To start from a configured worker, open its settings and select **Save as template**.
+2. Name the template and describe the tickets it should handle. For example, a *Data engineering* worker might handle SQL migrations and query performance.
+3. Choose an agent. Fixture replay needs no account. A live agent can reference an enabled provider account or leave the choice until node creation. Templates store account IDs and never copy API keys, shared secrets or enrollment codes.
+4. Leave the model empty to inherit the account default or specify an override. OpenCode and OpenRouter offer **Browse models**. Codex and Claude Code accept a model ID. A capped Codex account requires its default model for accurate pricing.
+5. Select runtime tools. For the data example, choose Python, PostgreSQL client and jq. SSH and Compose builds install selected tools in the worker image. Local workers need those tools installed separately. Node.js and Git are always required.
+6. Enter up to 24 comma-separated words or phrases, each at most 48 characters. Try `postgres, database migration, sql` in **Routing keywords** and paste a title into **Test a ticket**. The preview checks literal matches locally without submitting anything to a model.
+7. Select **Save template** to add it to the library or **Save and create node** to use it immediately. Set the node name, adjust any defaults, then save and enroll the worker.
+
+Built-in templates are read-only. You can edit, duplicate or delete custom templates. Nodes keep the template name, tools, agent, provider selection, model override and routing keywords they received at creation. Account-level changes still apply to nodes using that account. The editor rejects changes based on an outdated template revision.
+
+Routing first checks availability, required tools and provider limits. With multiple eligible workers, Jev receives their profile descriptions and keywords alongside tools and agents. If Jev is disabled or unavailable, the panel counts distinct matching custom keywords in ticket titles, descriptions and labels. Matching ignores case and respects word boundaries. The highest count wins and ties favor the least busy eligible worker. With no custom matches, the built-in mobile, web and general rules apply. A low-confidence Jev answer still goes to manual review.
+
+Admin API clients can create a template with `POST /api/templates`, update it with `POST /api/templates/<id>` and delete it with `POST /api/templates/<id>/remove`. Supply the current numeric `revision` for edits and deletion. Read templates and tool IDs from `GET /api/dashboard`. To create a node with saved defaults, send `name` and `template` to `POST /api/nodes`. Include `templateRevision` to guard against concurrent edits.
+
+## Source repository
 
 Open **Tickets → Change repository**, enter `owner/repo` or `https://github.com/owner/repo`, then choose **Save repository**. This sets the source for new Jira tickets, webhooks, fixture replays and live demos across the fleet. Queued and running jobs keep the repository shown in their details. **Restore default** returns to the panel’s configured upstream, initially `eslint/eslint`. The setting persists across panel restarts. It leaves the demo PR destination and standalone CLI runs unchanged.
 

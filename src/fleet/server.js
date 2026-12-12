@@ -11,6 +11,7 @@ const assets = {
     "/": ["index.html", "text/html"],
     "/fleet.css": ["fleet.css", "text/css"],
     "/fleet.js": ["fleet.js", "text/javascript"],
+    "/keywords.js": ["keywords.js", "text/javascript"],
     "/lucide.svg": ["lucide.svg", "image/svg+xml"]
 };
 
@@ -172,6 +173,11 @@ export async function createFleetServer(config) {
             }
             if (post) {
                 const body = parse(await readBody(request));
+                if (pathname === "/api/templates") return json(201, fleet.saveTemplate(body));
+                const template = pathname.match(/^\/api\/templates\/([a-z0-9]+)(\/remove)?$/);
+                if (template) return json(200, template[2]
+                    ? fleet.deleteTemplate(template[1], body.revision)
+                    : fleet.saveTemplate(body, template[1]));
                 if (pathname === "/api/nodes") return json(201, fleet.createNode(body));
                 const node = pathname.match(/^\/api\/nodes\/([a-f0-9]{16})\/(pause|pairing|revoke|account|ssh-key|ssh-install)$/);
                 if (node) {
