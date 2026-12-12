@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -158,4 +160,23 @@ test("Docker workers reuse dependencies on the workspace volume after EXDEV", t 
     assert.equal(ensureDependencies(config, second).mode, "cached");
     assert.equal(fs.readlinkSync(path.join(second, "node_modules")), cache);
     assert.equal(moves.mock.callCount(), 2);
+});
+
+test("parallel workers can initialize the same empty mirror", async t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "jai-parallel-"));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const origin = path.join(root, "origin");
+    git(root, ["init", "--quiet", origin]);
+    git(origin, ["-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "--allow-empty", "-m", "Base"]);
+    const sha = git(origin, ["rev-parse", "HEAD"]).stdout.trim();
+    const mirror = path.join(root, "mirror");
+    const repo = { upstream_url: pathToFileURL(origin).href, mirror_path: mirror };
+    const source = new URL("../src/workspace/manager.js", import.meta.url);
+    const script = `import { ensureMirror } from ${JSON.stringify(source.href)};
+        ensureMirror({ repo: JSON.parse(process.argv[1]) }, process.argv[2]);`;
+    const launch = () => promisify(execFile)(process.execPath, ["--input-type=module", "-e", script, JSON.stringify(repo), sha]);
+    const results = await Promise.allSettled(Array.from({ length: 4 }, launch));
+    for (const result of results) if (result.status === "rejected") throw result.reason;
+    assert.equal(git(mirror, ["rev-parse", `refs/jai/pins/${sha}`]).stdout.trim(), sha);
+    assert.equal(git(mirror, ["remote"]).stdout.trim(), "origin");
 });

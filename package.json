@@ -22,6 +22,9 @@
     "sie:smoke": "node bin/jai.js sie:smoke",
     "status": "node bin/jai.js status",
     "panel": "node bin/jai.js panel",
+    "fleet:web": "node scripts/fleet-browser.mjs",
+    "fleet:pair": "node scripts/fleet-pair.mjs",
+    "fleet:images": "node scripts/fleet-images.mjs",
     "panel:open": "node bin/jai.js panel:open",
     "run:case-a": "node bin/jai.js run --scenario case-21368-prefer-arrow-callback",
     "run:case-b": "node bin/jai.js run --scenario case-21385-no-unsafe-optional-chaining",
@@ -39,5 +42,8 @@
   "dependencies": {
     "ipaddr.js": "2.5.0",
     "ssh2": "1.17.0"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
   }
 }

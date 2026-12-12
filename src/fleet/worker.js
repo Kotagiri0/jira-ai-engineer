@@ -7,15 +7,26 @@ import { atomicWriteFile, ensureDir } from "../util/fsx.js";
 import { scrubbedEnv } from "../util/secrets.js";
 import { token } from "./state.js";
 
-function installedAgents(env) {
+const commands = {
+    node: ["git"], python: ["python3"], go: ["go"], java: ["java", "javac"], chromium: ["chromium"],
+    rust: ["rustc", "cargo"], cpp: ["c++", "cmake"], ruby: ["ruby"], php: ["php"],
+    sqlite: ["sqlite3"], postgres: ["psql"], redis: ["redis-cli"], jq: ["jq"]
+};
+
+export function capabilities(env) {
     const dirs = (env.PATH ?? "").split(path.delimiter).filter(Boolean);
     const suffix = process.platform === "win32" ? ".exe" : "";
-    return ["codex", "claude", "opencode"].filter(agent => dirs.some(dir => {
+    const exists = agent => dirs.some(dir => {
         try {
             fs.accessSync(path.join(dir, agent + suffix), fs.constants.X_OK);
             return true;
         } catch { return false; }
-    }));
+    });
+    return {
+        installed: ["codex", "claude", "opencode"].filter(exists),
+        tools: Object.keys(commands).filter(tool => commands[tool].every(exists)),
+        platform: process.platform + " / " + process.arch
+    };
 }
 
 function execute(assignment, env) {
@@ -53,7 +64,7 @@ export async function startWorker(config) {
     if (env.JAI_PAIRING_CODE && !fs.existsSync(filename)) {
         atomicWriteFile(filename, token() + "\n", { mode: 0o600 });
     }
-    const credential = fs.existsSync(filename) ? fs.readFileSync(filename, "utf8").trim() : "";
+    let credential = fs.existsSync(filename) ? fs.readFileSync(filename, "utf8").trim() : "";
     if (!credential) throw new Error("Set JAI_PAIRING_CODE to enroll this worker.");
     const call = async (action, body) => {
         const response = await fetch(new URL(`/api/worker/${nodeId}/${action}`, url), {
@@ -71,11 +82,19 @@ export async function startWorker(config) {
         return response.json();
     };
     if (env.JAI_PAIRING_CODE) {
+        let rotated = false;
         while (true) {
             try {
                 await call("pair", { code: env.JAI_PAIRING_CODE, credential });
                 break;
             } catch (error) {
+                // Reusing a Docker volume after revocation must not restore the retired credential.
+                if (error.status === 409 && !rotated) {
+                    credential = token();
+                    atomicWriteFile(filename, credential + "\n", { mode: 0o600 });
+                    rotated = true;
+                    continue;
+                }
                 if (error.status && error.status < 500) throw error;
                 console.error("Panel unavailable during enrollment. Retrying.");
                 await delay(5000);
@@ -99,7 +118,7 @@ export async function startWorker(config) {
     while (true) {
         try {
             const assignment = await call("poll", {
-                live, installed: live ? installedAgents(childEnv) : [], hasOpenRouterKey: Boolean(localKey)
+                live, ...capabilities(childEnv), hasOpenRouterKey: Boolean(localKey)
             });
             if (assignment.job) {
                 if (assignment.account?.workerKey && ["opencode", "openrouter"].includes(assignment.agent)) {

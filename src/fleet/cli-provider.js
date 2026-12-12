@@ -4,6 +4,7 @@ import path from "node:path";
 import { LlmError, parseJsonObject, strictResponseFormat } from "../llm/provider.js";
 import { scrubbedEnv } from "../util/secrets.js";
 import { runProcess } from "../workspace/manager.js";
+import { addMeasurement } from "./state.js";
 import { generationSettings, ModelCatalog } from "./model-catalog.js";
 
 function openCodeFailure(event) {
@@ -46,7 +47,9 @@ export class CliProvider {
                     "exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "--json", "--model", this.model, "-"
                 ], { cwd, env, input, timeoutMs: 180_000 });
                 const events = result.stdout.split("\n").filter(line => line.startsWith("{")).map(line => JSON.parse(line));
-                for (const event of events.filter(item => item.type === "turn.completed")) this.addUsage(event.usage);
+                const turns = events.filter(item => item.type === "turn.completed");
+                if (!turns.length) this.addUsage();
+                for (const event of turns) this.addUsage(event.usage);
                 if (result.code !== 0) throw new Error("Codex exited before producing a proposal. Check the node CLI and provider account.");
                 const final = events.findLast(event => event.type === "item.completed" && event.item?.type === "agent_message");
                 return parseJsonObject(final?.item.text ?? "");
@@ -58,10 +61,7 @@ export class CliProvider {
                 "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "user"
             ], { cwd, env, input, timeoutMs: 180_000 });
             const answer = result.stdout.trim() ? JSON.parse(result.stdout) : {};
-            this.addUsage(answer.usage);
-            if (typeof answer.total_cost_usd === "number") {
-                this.usage.usd = (this.usage.usd ?? 0) + answer.total_cost_usd;
-            }
+            this.addUsage(answer.usage, answer.total_cost_usd);
             if (result.code !== 0 || answer.is_error) throw new Error("Claude Code exited before producing a proposal. Check the node CLI and provider account.");
             return parseJsonObject(answer.result ?? "");
         } finally {
@@ -115,14 +115,16 @@ export class CliProvider {
             try { events.push(JSON.parse(line)); }
             catch { /* A stopped CLI may leave a partial event. Never expose its contents. */ }
         }
-        for (const { part } of events.filter(item => item.type === "step_finish" && item.part)) {
+        const steps = events.filter(item => item.type === "step_finish" && item.part);
+        if (!steps.length) this.addUsage();
+        for (const { part } of steps) {
             const tokens = part.tokens;
-            if (tokens) this.addUsage({ input_tokens: tokens.input, output_tokens: (tokens.output ?? 0) + (tokens.reasoning ?? 0),
-                cache_read_input_tokens: tokens.cache?.read, cache_creation_input_tokens: tokens.cache?.write });
-            // OpenCode calculates cost locally and defaults to zero for unknown models.
-            if (part.cost > 0 || (priced && entry.inputRate === 0 && entry.outputRate === 0)) {
-                this.usage.usd = (this.usage.usd ?? 0) + (part.cost ?? 0);
-            }
+            // OpenCode's zero is a price only for models known to be free.
+            const cost = part.cost > 0 ? part.cost : priced && entry.inputRate === 0 && entry.outputRate === 0 ? 0 : undefined;
+            this.addUsage(tokens && {
+                input_tokens: tokens.input, output_tokens: tokens.output + (tokens.reasoning ?? 0),
+                cache_read_input_tokens: tokens.cache?.read, cache_creation_input_tokens: tokens.cache?.write
+            }, cost);
         }
         if (result.timedOut) throw new Error("OpenCode timed out after 3 minutes. Retry or select a faster model in Nodes.");
         const error = events.find(item => item.type === "error");
@@ -144,10 +146,8 @@ export class CliProvider {
         throw new LlmError("OpenCode returned malformed JSON. Try a model that supports structured output.", { kind: "invalid_json" });
     }
 
-    addUsage(usage) {
-        if (!usage) return;
-        this.usage.measured = true;
-        this.usage.inputTokens += (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
-        this.usage.outputTokens += usage.output_tokens ?? 0;
+    addUsage(usage, cost) {
+        const input = usage?.input_tokens + (usage?.cache_creation_input_tokens ?? 0) + (usage?.cache_read_input_tokens ?? 0);
+        addMeasurement(this.usage, input, usage?.output_tokens, cost);
     }
 }

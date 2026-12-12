@@ -56,7 +56,7 @@ const button = (label, action, id = "", kind = "", symbol = "") =>
     `<button type="button" class="${kind}" data-action="${action}" data-id="${h(id)}">${symbol ? icon(symbol) : ""}${h(label)}</button>`;
 const status = (label, tone = "") => `<span class="status ${tone}">${h(label)}</span>`;
 const option = (value, label, selected) => `<option value="${h(value)}"${value === selected ? " selected" : ""}>${h(label)}</option>`;
-const dollars = value => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 4 }).format(value);
+const dollars = value => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 6 }).format(value);
 const byId = (list, id) => list.find(item => item.id === id);
 const post = (url, body = {}) => api(url, body);
 
@@ -93,6 +93,7 @@ function showLogin(message = "Sign in with the admin token for this panel.") {
     state = null;
     page = null;
     editor = null;
+    mapPage = 0;
     jobQuery = nodeQuery = "";
     jobFilter = nodeFilter = "all";
     document.title = "Sign in · Jira AI Engineer";
@@ -172,7 +173,8 @@ function nodeStatus(node) {
     return node.waitingFor ? "waiting" : "ready";
 }
 const nodeState = node => status(...nodeLabels[nodeStatus(node)]);
-const jobState = job => status(...(labels[job.status] ?? [job.status]));
+const jobState = job => job.status === "unassigned" && job.routing?.method === "waiting"
+    ? status("Waiting for worker", "wait") : status(...(labels[job.status] ?? [job.status]));
 const jobSource = job => job.demo ? "Fixture replay" : job.liveSample ? "Live sample" : "Jira Cloud";
 const repositoryLink = repository => repository
     ? `<a href="https://github.com/${h(repository)}" target="_blank" rel="noopener noreferrer">${h(repository)}</a>`
@@ -222,9 +224,9 @@ function workerRows() {
             <th scope="col">Runtime tools</th><th scope="col">Latest run</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>${matches.map(node => {
             const account = byId(accounts, node.accountId);
-            const job = activeRun(node) ?? state.jobs.find(job => job.nodeId === node.id);
+            const job = activeRun(node) ?? state.jobs.find(job => job.nodeId === node.id || job.interruptions?.some(entry => entry.nodeId === node.id));
             const latest = job ? `<a class="last-run" href="#jobs/${job.id}" title="${stamp(job.createdAt)}">
-                <code>${h(job.ticket.key)}</code><small>${h(job.status === "running" ? job.progress?.at(-1)?.title ?? "Starting" : labels[job.status]?.[0])}</small>
+                <code>${h(job.ticket.key)}</code><small>${h(job.nodeId !== node.id ? "Interrupted" : job.status === "running" ? job.progress?.at(-1)?.title ?? "Starting" : labels[job.status]?.[0])}</small>
             </a>` : '<span class="muted">No runs yet</span>';
             const useSetup = !node.paired && !node.setup?.running;
             const help = node.setup?.running || (!node.paired && node.setup?.failed) ? node.setup.message
@@ -237,7 +239,9 @@ function workerRows() {
                 </div></th>
                 <td class="worker-state">${nodeState(node)}${help ? `<small class="worker-help">${h(help)}</small>` : ""}</td>
                 <td class="worker-agent">${h(agentNames[node.agent])}${model ? `<small>${h(model)}</small>` : ""}</td>
-                <td class="worker-tools"><div>${node.tools.map(tool => `<span>${h(toolNames[tool])}</span>`).join("")}</div></td>
+                <td class="worker-tools"><div>${node.tools.map(tool =>
+                    node.availableTools && !node.availableTools.includes(tool)
+                        ? `<span class="missing-tool">${h(toolNames[tool])} missing</span>` : `<span>${h(toolNames[tool])}</span>`).join("")}</div></td>
                 <td class="worker-run">${latest}</td>
                 <td class="worker-action">${button(useSetup ? "Set up" : "Manage", "manage-node", node.id, "compact")}</td>
             </tr>`;
@@ -265,6 +269,48 @@ function recentRuns() {
         button("Run demo", "demo", "", "", "play")), `<a class="more" href="#jobs">All tickets ${icon("next")}</a>`);
 }
 
+let mapPage = 0;
+const supports = (node, job) => job.tools.every(tool => (node.availableTools ?? node.tools).includes(tool));
+const platformName = node => node.platform?.replace("darwin", "macOS").replace("linux", "Linux").replace("win32", "Windows");
+
+// Keep endpoints in registration order. A heartbeat must never move a button under the pointer.
+function topology(nodes) {
+    if (!nodes.length) return "";
+    const pages = Math.ceil(nodes.length / 4);
+    mapPage = Math.min(mapPage, pages - 1);
+    const group = nodes.slice(mapPage * 4, mapPage * 4 + 4);
+    const jobs = state.jobs.filter(job => ["queued", "unassigned"].includes(job.status));
+    const review = jobs.filter(job => job.routing?.method === "review").length;
+    const paging = pages > 1 ? `<div class="map-pages">
+        ${button("Previous", "map-back", "", "compact flat", "back")}
+        <span>${mapPage + 1} / ${pages}</span>
+        ${button("Next", "map-next", "", "compact flat", "next")}</div>` : "";
+    const links = group.map((node, i) => {
+        const y = (i + .5) * 100 / group.length;
+        const path = `M0 50 C52 50 42 ${y} 100 ${y}`;
+        return `<path class="${nodeStatus(node)}" d="${path}"/>`;
+    }).join("");
+    return `<section class="network surface" aria-label="Live dispatch">
+        <div class="map-caption"><h2>${icon("route")} Dispatch</h2>${paging}</div>
+        <div class="map-grid">
+            <a class="map-queue" href="#jobs"><span>Waiting tickets</span><strong>${jobs.length}</strong>
+                <small>${review ? review + " need review" : jobs.length ? "View queue" : "Queue clear"} ${icon("next")}</small></a>
+            <div class="map-trunk${jobs.length ? " flowing" : ""}"></div>
+            <a class="hub" href="#route" aria-label="View routing settings">
+                <span>${mark}</span><b>${state.jevConfigured ? "Jev" : "Rules"}</b></a>
+            <div class="wire-box"><svg class="wires" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${links}</svg></div>
+            <div class="endpoints">${group.map(node => {
+                const run = activeRun(node);
+                const queued = jobs.filter(job => job.nodeId === node.id).length;
+                const description = run ? run.ticket.key + " · " + (run.progress?.at(-1)?.title ?? "Starting")
+                    : queued ? queued + " queued" : platformName(node) ?? nodeProfile(node).name;
+                return `<button class="endpoint ${nodeStatus(node)}" data-action="manage-node" data-id="${node.id}" title="${h(node.name)}">
+                    ${icon("fleet")}<b>${h(node.name)}</b><small>${h(description)}</small>${nodeState(node)}</button>`;
+            }).join("")}</div>
+        </div></section>`;
+}
+
+
 function fleetView() {
     const { nodes, openJobs, accounts } = state;
     const ready = nodes.filter(node => nodeStatus(node) === "ready").length;
@@ -282,6 +328,7 @@ function fleetView() {
         <a href="#jobs">${icon("jobs")}<b>${openJobs}</b> open ${openJobs === 1 ? "ticket" : "tickets"}</a>
         <a href="#account">${icon("account")}<b>${spend}</b> this month</a>
     </div>
+    ${topology(nodes)}
     <section class="surface fleet-panel">
         <div class="section-head"><h2>Worker nodes</h2>${filter}</div>
         <div id="worker-rows">${nodes.length ? workerRows()
@@ -362,6 +409,7 @@ function routeView() {
         row("Jev via OpenRouter", state.classifier ? h(state.classifier.model) : state.jevConfigured ? "Using the OpenRouter environment key" : "Select an OpenRouter account to enable model routing.",
             state.jevConfigured ? status("Configured", "good") : status("Optional")),
         row("Template rules", "When Jev is unavailable, the most matching custom keywords win. Ties favor the least busy eligible worker. With no matches, the built-in rules apply.", '<a href="#fleet">Node templates</a>'),
+        row("Worker recovery", "Waiting tickets start on the next compatible poll. Interrupted automatic fixtures can run up to three times. Live and manually pinned runs require review after interruption.", '<a href="#jobs">View history</a>'),
         row("Manual routing", "Review undecided tickets and assign an eligible worker from the ticket queue.", `<a class="button" href="#jobs">Open queue</a>`)
     ]));
 }
@@ -539,7 +587,7 @@ function manageNode(id) {
     const node = byId(state.nodes, id);
     if (!node) return;
     const candidates = state.accounts.filter(account => account.agent === accountType(node.agent));
-    showEditor(node.name, [nodeProfile(node).name, state.agentNames[node.agent], ...node.tools.map(tool => state.toolNames[tool])].join(" · "), `
+    showEditor(node.name, [nodeProfile(node).name, state.agentNames[node.agent], ...node.tools.map(tool => state.toolNames[tool]), platformName(node)].filter(Boolean).join(" · "), `
         <div class="detail-grid">
             <div id="worker-info">${workerInfo(node)}</div>
             <div>${button("Save as template", "node-template", node.id, "", "copy")}</div>
@@ -835,8 +883,9 @@ function updateDemo(selected) {
     const picker = form.elements.nodeId;
     const id = selected || picker.value || "fixture";
     const scenario = byId(state.scenarios, form.elements.scenarioId.value);
-    const supports = node => scenario?.tools.every(tool => node.tools.includes(tool));
-    const fixture = state.nodes.find(node => node.agent === "fixture" && !node.blocker && supports(node));
+    const compatible = node => scenario && supports(node, scenario);
+    const fixture = state.nodes.filter(node => node.agent === "fixture" && !node.blocker && compatible(node))
+        .sort((a, b) => Number(Boolean(a.waitingFor)) - Number(Boolean(b.waitingFor)))[0];
     const workers = state.nodes.filter(node => node.agent !== "fixture");
     const options = [option("fixture", "Fixture replay · No model charges", id), ...workers.map(node => {
         const agent = state.agentNames[node.agent];
@@ -849,14 +898,15 @@ function updateDemo(selected) {
     }
     const node = id === "fixture" ? fixture : byId(workers, id);
     const account = byId(state.accounts, node?.accountId);
-    const blocked = !node ? "No matching worker is ready. Connect a worker or choose another option."
-        : node.blocker || (!supports(node) ? "This worker lacks tools required by this sample." : "");
+    const blocked = node
+        ? node.blocker || (!compatible(node) ? "This worker lacks tools required by this sample." : "")
+        : id === "fixture" ? "" : "No matching worker is ready. Connect a worker or choose another option.";
     const info = document.querySelector("#demo-info");
     const summary = `<p>${h(scenario?.title)}</p>` + (blocked
         ? `<p class="failure">${h(blocked)} <a href="#fleet">Open nodes</a></p>`
-        : `<p class="muted">${id === "fixture" ? "Uses recorded responses and runs real checks."
+        : `<p class="muted">${id === "fixture" ? (node ? "Uses recorded responses and runs real checks." : "Waiting tickets start automatically when a fixture worker connects.")
             : `Uses <strong>${h(node.model ?? account?.model)}</strong> on ${h(account?.name)}. Provider charges may apply.`}</p>
-            ${node.waitingFor ? `<p>This demo will queue behind the <a href="#jobs/${node.waitingFor}">active run</a>.</p>` : ""}`);
+            ${node?.waitingFor ? `<p>This demo will queue behind the <a href="#jobs/${node.waitingFor}">active run</a>.</p>` : ""}`);
     if (info.dataset.summary !== summary) {
         info.innerHTML = summary;
         info.dataset.summary = summary;
@@ -925,7 +975,7 @@ function verification(job) {
 function jobRouting(job) {
     if (!["queued", "unassigned"].includes(job.status)) return "";
     const nodes = state.nodes.filter(node => !node.blocker && (node.agent === "fixture") === job.demo
-        && job.tools.every(tool => node.tools.includes(tool)));
+        && supports(node, job));
     return `<div class="routing">
         ${nodes.length ? form("assign", select("Worker node", "nodeId", nodes.map(node =>
             [node.id, node.name + (node.waitingFor ? " · Busy" : "")]), job.nodeId), "Assign node", job.id)
@@ -972,6 +1022,10 @@ function jobDetails(id, focus = true) {
         <p>Check this run in the provider’s billing history. Recording the charge can release queued jobs under the monthly cap.</p>
         ${form("cost", field("Provider charge (USD)", "usd", "", 'type="number" step="any" min="0" max="1000000" required'), "Record cost", id)}
         </details>` : "";
+    const transfers = job.interruptions?.length ? `<section class="handoffs"><h3>Worker history</h3>
+        ${job.interruptions.map(entry => `<p>${icon("retry")} <b>${h(byId(state.nodes, entry.nodeId)?.name)}</b>
+            <time>${stamp(entry.endedAt)}</time> ${h(entry.reason)}</p>`).join("")}
+        </section>` : "";
     const metadata = `<div class="run-meta">${jobState(job)}
         <span>${h(worker?.name ?? "No worker assigned")}</span>
         ${job.sourceRepository ? `<span class="job-repository">${icon("branch")}${repositoryLink(job.sourceRepository)}</span>` : ""}
@@ -983,7 +1037,7 @@ function jobDetails(id, focus = true) {
         ${result.branch ? `<p>Worker branch <code>${h(result.branch)}</code></p><p>Worker commit <code>${h(result.commit)}</code></p>` : ""}
         ${usage && !job.demo ? `<p>${usage.inputTokens.toLocaleString()} input tokens · ${usage.outputTokens.toLocaleString()} output tokens</p>` : ""}</details>` : "";
     showEditor(`${job.ticket.key} · ${job.ticket.title}`, `${jobSource(job)} · ${stamp(job.createdAt)}`,
-        `${metadata}${reason}${missingCost}${jobRouting(job)}${files}${artifacts}
+        `${metadata}${transfers}${reason}${missingCost}${jobRouting(job)}${files}${artifacts}
         <div class="run-columns"><section id="job-progress" aria-label="Worker activity" aria-live="polite"></section>
         ${verification(job)}</div>${details}`, "job-details", id, focus);
     editor.snapshot = jobSnapshot(job);
@@ -992,7 +1046,7 @@ function jobDetails(id, focus = true) {
 }
 
 function jobSnapshot(job) {
-    return JSON.stringify([job.status, job.nodeId, job.reason, job.usage?.usd, jobRouting(job)]);
+    return JSON.stringify([job.status, job.nodeId, job.reason, job.interruptions?.length, job.usage?.usd, jobRouting(job)]);
 }
 
 async function refresh(force = true) {
@@ -1247,6 +1301,11 @@ app.addEventListener("click", async event => {
     target.disabled = true;
     try {
         switch (action) {
+            case "map-next":
+            case "map-back":
+                mapPage = (mapPage + (action === "map-next" ? 1 : -1) + Math.ceil(state.nodes.length / 4)) % Math.ceil(state.nodes.length / 4);
+                paint();
+                break;
             case "clear-nodes":
                 nodeFilter = "all";
                 nodeQuery = "";
@@ -1361,7 +1420,7 @@ app.addEventListener("click", async event => {
                 break;
             case "pause":
             case "revoke":
-                if (action === "revoke" && !window.confirm("Revoke this worker's access? Its running job will be marked failed.")) break;
+                if (action === "revoke" && !window.confirm("Revoke this worker's access? Automatic fixture runs can move to another worker. Other active runs will fail.")) break;
                 await post(`/api/nodes/${id}/${action}`);
                 await refresh();
                 manageNode(id);

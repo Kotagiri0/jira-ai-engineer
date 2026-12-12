@@ -77,7 +77,10 @@ export async function createFleetServer(config) {
 
         try {
             // Railway's health probe uses its own Host header. Keep this response static.
-            if (request.method === "GET" && request.url === "/health") return json(200, { ok: true });
+            if (request.method === "GET" && request.url === "/health") {
+                const revision = config.env.JAI_REVISION;
+                return json(200, /^[a-f0-9]{40}$/.test(revision ?? "") ? { ok: true, revision } : { ok: true });
+            }
             const port = server.address().port;
             const localHosts = [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`];
             const host = request.headers.host;

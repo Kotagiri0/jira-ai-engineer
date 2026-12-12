@@ -11,7 +11,7 @@ function describe(node) {
 
 export async function chooseNode(ticket, nodes, { key, model = defaultJevModel, fetcher = fetch } = {}) {
     if (!nodes.length) return { method: "waiting", reason: "No connected node has the required tools and an eligible account." };
-    if (nodes.length === 1) return { method: "eligible", nodeId: nodes[0].id, reason: "Only eligible node." };
+    if (nodes.length === 1) return fallback(ticket, nodes);
     if (key) {
         try {
             const criteria = Object.fromEntries(nodes.slice(0, 100).map(node => [node.id, describe(node)]));
@@ -44,7 +44,8 @@ export async function chooseNode(ticket, nodes, { key, model = defaultJevModel, 
     return fallback(ticket, nodes);
 }
 
-function fallback(ticket, nodes, prefix = "") {
+export function fallback(ticket, nodes, prefix = "") {
+    if (nodes.length === 1) return { method: "eligible", nodeId: nodes[0].id, reason: "Only eligible node." };
     const text = [ticket.title, ticket.description, ...(ticket.labels ?? [])].join(" ");
     // Eligible candidates already arrive in increasing load order. Prefer the
     // most specific custom match and keep that order when scores tie.

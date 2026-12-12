@@ -3,7 +3,13 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, "feature/**"]
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy the tested main revision to Railway
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -12,6 +18,10 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
     env:
       LLM_MODE: fixture
       SIE_ENABLED: "false"
@@ -22,7 +32,69 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: "24"
+          node-version: ${{ matrix.node }}
+          cache: npm
       - run: npm ci --ignore-scripts --omit=optional
       - run: npm test
-      - run: npm run verify
+      - if: matrix.node == 24
+        run: npm run fleet:web
+      - if: matrix.node == 24
+        run: npm run verify
+      - if: matrix.node == 24
+        run: npm run fleet:pair
+
+  containers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: docker build --build-arg JAI_REVISION="$GITHUB_SHA" -t fleet-panel:check .
+      - run: docker build -f Dockerfile.worker -t fleet-worker:check .
+      - run: npm run fleet:images
+
+  deploy:
+    needs: [verify, containers]
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
+    environment: production
+    concurrency: railway-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Prepare the panel release
+        run: |
+          npm install -g @railway/cli@5.81.1 --no-audit --no-fund
+          mkdir "$RUNNER_TEMP/panel"
+          git archive "$GITHUB_SHA" Dockerfile Dockerfile.worker .dockerignore .railwayignore package.json package-lock.json bin config/default.json src scenarios fixtures | tar -x -C "$RUNNER_TEMP/panel"
+          sed -i "s/^ARG JAI_REVISION$/ARG JAI_REVISION=$GITHUB_SHA/" "$RUNNER_TEMP/panel/Dockerfile"
+      - name: Deploy and wait for the expected revision
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          PROJECT: ${{ vars.RAILWAY_PROJECT_ID }}
+          SERVICE: ${{ vars.RAILWAY_SERVICE_ID }}
+          TARGET: ${{ vars.RAILWAY_ENVIRONMENT_ID }}
+          PANEL_URL: ${{ vars.JAI_PANEL_URL }}
+        run: |
+          set -euo pipefail
+          : "${RAILWAY_TOKEN:?Missing Railway token}" "${PROJECT:?Missing project}" "${SERVICE:?Missing service}" "${TARGET:?Missing environment}"
+          [[ "$PANEL_URL" =~ ^https://[a-zA-Z0-9.-]+$ ]]
+          cd "$RUNNER_TEMP/panel"
+          railway up --ci --project "$PROJECT" --environment "$TARGET" --service "$SERVICE" --message "Fleet $GITHUB_SHA"
+          for i in {1..60}; do
+            if curl -fsS --max-time 5 "$PANEL_URL/health" | jq -e --arg sha "$GITHUB_SHA" '.ok == true and .revision == $sha'; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Expected panel revision was not served" >&2
+          exit 1

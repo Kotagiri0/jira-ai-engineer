@@ -65,3 +65,11 @@ Docker workers keep their dependency cache in the workspace volume when moving i
 ## Dashboard service settings
 
 The root Dockerfile runs the panel. Use a single replica, a persistent volume mounted at `/data`, and the health check path `/health`. Configure `PORT` and `JAI_PORT` to the same port, `JAI_HOST=0.0.0.0`, `JAI_RUNTIME_ROOT=/data`, and `JAI_PANEL_URL` to the exact public HTTPS origin. Set separate random `JAI_ADMIN_TOKEN` and `JAI_VAULT_KEY` values. Keep the vault key stable and back it up separately from the volume.
+
+## Manual panel deployment
+
+1. Configure the dashboard service above. To keep releases manual, disable any separate automatic deploy on push for this service.
+2. In GitHub, create the `production` environment and restrict deployments to `main`. Store the Railway project token as the environment secret `RAILWAY_TOKEN`. Set environment variables `RAILWAY_PROJECT_ID`, `RAILWAY_SERVICE_ID`, `RAILWAY_ENVIRONMENT_ID` and `JAI_PANEL_URL` (HTTPS origin with no port, path or trailing slash). Keep admin credentials and the vault key on Railway.
+3. In **Actions → CI → Run workflow**, select `main` and enable **Deploy the tested main revision to Railway**. Leave it unchecked for a test-only run.
+
+The deploy job waits for both Node.js versions and the container checks. It uploads the panel files from that exact Git commit and checks that `/health` returns `ok` and the matching 40-character `revision`. A timeout marks the job failed. Inspect the Railway deployment before retrying or rolling back. Existing worker containers require a separate update.
