@@ -5,8 +5,8 @@ set -eu
 cd "$(dirname "$0")/.."
 mode=${1:-fixture}
 case "$mode" in
-    fixture|live|holdout|fresh|control|control-fresh|sie-smoke) ;;
-    *) echo "Usage: sh scripts/nano-check.sh [fixture|live|holdout|fresh|control|control-fresh|sie-smoke]" >&2; exit 2 ;;
+    fixture|archive|live|holdout|fresh|control|control-fresh|sie-smoke) ;;
+    *) echo "Usage: sh scripts/nano-check.sh [fixture|archive|live|holdout|fresh|control|control-fresh|sie-smoke]" >&2; exit 2 ;;
 esac
 only=${2:-}
 case "$only" in *[!0-9,]*) echo "Expected comma-separated PR numbers" >&2; exit 2 ;; esac
@@ -39,7 +39,7 @@ remote() { ssh -o BatchMode=yes -o ConnectTimeout=10 nano "$sandbox $1"; }
 folder=$(remote "-c 'mktemp -d review.XXXXXX'")
 case "$folder" in review.[a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9]) ;; *) exit 1 ;; esac
 echo "Preflight directory: $folder" >&2
-COPYFILE_DISABLE=1 tar -czf - bin config/default.json package.json profiles examples fixtures scenarios tests benchmarks src scripts/holdout.mjs scripts/holdout-regression.cjs scripts/review-archive.mjs |
+COPYFILE_DISABLE=1 tar -czf - bin config/default.json package.json profiles examples fixtures scenarios tests benchmarks src scripts/holdout.mjs scripts/holdout-scenario.mjs scripts/holdout-regression.cjs scripts/review-archive.mjs scripts/replay-archive.mjs docs/nano-review.html docs/nano-results.json |
     remote "-c 'cd $folder && tar xzf -'"
 remote "-s -- $folder $mode $sie $only" <<'RUN'
 set -eu
@@ -49,6 +49,11 @@ ln -s "$HOME/.local/share/jira-ai-engineer/cache/npm" .npm-cache
 export JAI_RUNNER=bubblewrap GITHUB_MODE=local SIE_ENABLED=$3
 mode=$2
 only=${4:-}
+if [ "$mode" = archive ]; then
+    set --
+    if [ -n "$only" ]; then set -- --only "$only"; fi
+    exec node scripts/replay-archive.mjs "$@"
+fi
 if [ "$mode" = fixture ]; then
     export LLM_MODE=fixture SIE_ENABLED=0
     node bin/jai.js run --ticket-file examples/comments.json --profile comments --replay comments >fixture.json
