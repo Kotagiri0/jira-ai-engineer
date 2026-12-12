@@ -101,6 +101,8 @@ function editableTemplate(data, templateId, revision) {
     return current;
 }
 
+const missingCharge = "A previous run has no cost data. This capped account is on hold.";
+
 function workerBlocker(data, node, job) {
     if (!node.credential) return "Choose a setup method to connect this worker.";
     if (node.paused) return "This worker is paused. Resume it in Nodes.";
@@ -118,7 +120,7 @@ function workerBlocker(data, node, job) {
     if (node.agent === "codex" && node.model && node.model !== account.model) return "Use the capped Codex account’s default model to track token costs.";
     const usage = accountUsage(data.jobs, account.id);
     if (usage.spent >= account.budget) return "Monthly spending cap reached. Review the limit in Accounts.";
-    if (usage.unpriced) return "A previous run has no cost data. This capped account is on hold.";
+    if (usage.unpriced) return missingCharge;
     return null;
 }
 
@@ -160,6 +162,9 @@ export class FleetService {
         const data = this.store.data;
         for (const [index, node] of view.nodes.entries()) {
             node.blocker = workerBlocker(data, data.nodes[index]);
+            if (node.blocker === missingCharge) {
+                node.costReviewJobId = view.accounts.find(account => account.id === node.accountId).unpricedJobId;
+            }
             node.waitingFor = busyJob(data, node)?.id ?? null;
         }
         for (const job of view.jobs.filter(job => job.status === "queued")) {

@@ -15,19 +15,19 @@ const icons = {
     mobile: "smartphone",
     close: "x", play: "play", activity: "activity", check: "circle-check", fail: "circle-x",
     clock: "clock-3", retry: "rotate-ccw", download: "download", patch: "file-diff",
-    search: "search", next: "chevron-right", copy: "copy", pr: "git-pull-request", pause: "pause", branch: "git-branch"
+    search: "search", next: "chevron-right", back: "chevron-left", copy: "copy", pr: "git-pull-request", pause: "pause", branch: "git-branch"
 };
 const pages = {
-    fleet: ["Node fleet", "Nodes", "Check worker availability and follow the latest runs."],
-    jobs: ["Ticket queue", "Tickets", "Track active work, resolve failures and review patches."],
-    account: ["Provider accounts", "Accounts", "Manage agent API keys and monitor current-month usage."],
-    key: ["Shared secrets", "Secrets", "Distribute credentials only to the nodes that need them."],
-    route: ["Routing", "Routing", "Configure Jev to choose among eligible nodes."]
+    fleet: ["Node fleet", "Nodes"],
+    jobs: ["Ticket queue", "Tickets"],
+    account: ["Provider accounts", "Accounts", "Manage credentials and track usage for the current month."],
+    key: ["Shared secrets", "Secrets", "Choose which workers receive each secret when they claim a job."],
+    route: ["Routing", "Routing", "Choose how tickets reach eligible workers."]
 };
 const labels = {
     verified: ["Verified", "good"], failed: ["Failed", "bad"], blocked: ["Blocked", "bad"],
     needs_clarification: ["Needs clarification", "wait"], queued: ["Queued", "wait"],
-    running: ["Running", "good"], unassigned: ["Needs a node", "wait"], cancelled: ["Cancelled", ""]
+    running: ["Running", "live"], unassigned: ["Needs a node", "wait"], cancelled: ["Cancelled", ""]
 };
 let state;
 let page;
@@ -39,6 +39,9 @@ let catalog;
 let catalogRequest;
 let jobFilter = "all";
 let jobQuery = "";
+let nodeQuery = "";
+let nodeFilter = "all";
+let listScroll = 0;
 let editorTrigger;
 let sessionVersion = 0;
 const selectedJob = () => location.hash.match(/^#jobs\/([a-f0-9]{16})$/)?.[1];
@@ -47,7 +50,8 @@ const accountType = agent => agent === "opencode" ? "openrouter" : agent;
 const h = (value = "") => String(value ?? "").replace(/[&<>"']/g, name =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[name]);
 const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="/lucide.svg#${icons[name]}"></use></svg>`;
-const brand = () => `<div class="brand"><span class="brand-mark">${icon("fleet")}</span><div class="brand-name">Jira AI Engineer<small>Control plane</small></div></div>`;
+const mark = '<img class="brand-mark" width="28" height="28" src="/mark.svg" alt="">';
+const brand = () => `<a class="brand" href="#fleet">${mark}Jira AI Engineer</a>`;
 const button = (label, action, id = "", kind = "", symbol = "") =>
     `<button type="button" class="${kind}" data-action="${action}" data-id="${h(id)}">${symbol ? icon(symbol) : ""}${h(label)}</button>`;
 const status = (label, tone = "") => `<span class="status ${tone}">${h(label)}</span>`;
@@ -89,12 +93,15 @@ function showLogin(message = "Sign in with the admin token for this panel.") {
     state = null;
     page = null;
     editor = null;
-    app.innerHTML = `<main id="main" class="login"><div class="surface login-card">
-        <span class="brand-mark">${icon("fleet")}</span><h1>Jira AI Engineer</h1>
+    jobQuery = nodeQuery = "";
+    jobFilter = nodeFilter = "all";
+    document.title = "Sign in · Jira AI Engineer";
+    app.innerHTML = `<main id="main" class="login"><div class="login-card">
+        ${mark}<h1>Jira AI Engineer</h1>
         <p class="muted">${h(message)}</p>
         <form data-form="login">
             <label>Admin token<input type="password" name="token" autocomplete="current-password" required></label>
-            <div class="actions"><button type="submit" class="primary">Sign in</button></div>
+            <button type="submit" class="primary">Sign in</button>
             <div class="form-error" role="alert" hidden></div>
         </form>
         <details><summary>Where is my token?</summary>
@@ -114,7 +121,9 @@ function showPage() {
     page = selectedPage();
     editor = null;
     rendered = "";
-    const [title, label, intro] = pages[page];
+    listScroll = 0;
+    editorTrigger = null;
+    const [title, , intro] = pages[page];
     document.title = `${title} · Jira AI Engineer`;
     const actions = {
         fleet: `<div class="actions">${button("Run demo", "demo", "", "", "play")}${button("Create node", "new-node", "", "primary", "plus")}</div>`,
@@ -123,20 +132,18 @@ function showPage() {
         key: button("Add secret", "new-secret", "", "primary", "plus"),
         route: button("Configure Jev", "classifier", "", "primary")
     };
-    app.innerHTML = `<div class="shell">
-        <aside class="sidebar">${brand()}
+    app.innerHTML = `<header class="topbar"><div class="frame bar-content">${brand()}
             <nav aria-label="Administration">${Object.entries(pages).map(([id, info]) =>
                 `<a href="#${id}"${page === id ? ' aria-current="page"' : ""}>${icon(id)}${info[1]}</a>`).join("")}</nav>
-            ${button("Sign out", "logout", "", "", "exit")}
-        </aside>
-        <div>
-            <header class="topbar"><span>Control plane / <strong>${label}</strong></span><span class="connection" role="status">Panel connected</span></header>
-            <main id="main" tabindex="-1" class="content">
-                <div class="heading"><div><h1>${title}</h1><p>${intro}</p></div>${actions[page]}</div>
-                <section id="editor" class="surface" aria-label="Editor"></section>
-                <div id="view"></div>
-            </main>
-        </div></div>`;
+            <div class="session"><span class="connection" role="status">Connected</span>
+                <button type="button" class="flat" data-action="logout" aria-label="Sign out" title="Sign out">${icon("exit")}</button>
+            </div>
+        </div></header>
+        <main id="main" tabindex="-1" class="frame content" data-page="${page}">
+            <div class="heading"><div><h1>${title}</h1>${intro ? `<p>${intro}</p>` : ""}</div>${actions[page]}</div>
+            <section id="editor" aria-label="Editor"></section>
+            <div id="view"></div>
+        </main>`;
     paint();
     if (selectedJob()) jobDetails(selectedJob(), false);
     if (location.hash === "#jobs/demo") demoForm();
@@ -147,13 +154,24 @@ const empty = (symbol, title, copy, action = "") => `<div class="empty">
 const surface = (title, body, aside = "") =>
     `<section class="surface"><div class="section-head"><h2>${title}</h2>${aside}</div>${body}</section>`;
 const list = rows => `<ul class="list">${rows.join("")}</ul>`;
-const row = (title, meta, actions, extra = "") => `<li><div class="list-row"><div>
-    <h3>${title}</h3><p class="meta">${meta}</p></div><div class="actions">${actions}</div></div>${extra}</li>`;
+const row = (title, meta, actions) => `<li><div class="list-row"><div>
+    <h3>${title}</h3><p class="meta">${meta}</p></div><div class="actions">${actions}</div></div></li>`;
 const activeRun = node => state.jobs.find(job => job.nodeId === node.id && job.status === "running");
-const nodeState = node => node.setup?.running ? status("Installing", "wait") : !node.paired && node.setup?.failed ? status("Setup failed", "bad")
-    : !node.paired ? status("Awaiting pairing", "wait") : node.paused ? status("Paused", "wait")
-    : !node.online ? status("Offline") : node.blocker ? status("On hold", "bad") : activeRun(node) ? status("Running", "good")
-    : node.waitingFor ? status("Waiting", "wait") : status("Online", "good");
+const nodeLabels = {
+    ready: ["Ready", "good"], running: ["Running", "live"], held: ["On hold", "wait"],
+    waiting: ["Waiting", "wait"], paused: ["Paused", "wait"], offline: ["Offline"],
+    installing: ["Installing", "live"], failed: ["Setup failed", "bad"], pending: ["Awaiting pairing", "wait"]
+};
+function nodeStatus(node) {
+    if (node.setup?.running) return "installing";
+    if (!node.paired) return node.setup?.failed ? "failed" : "pending";
+    if (node.paused) return "paused";
+    if (!node.online) return "offline";
+    if (node.blocker) return "held";
+    if (activeRun(node)) return "running";
+    return node.waitingFor ? "waiting" : "ready";
+}
+const nodeState = node => status(...nodeLabels[nodeStatus(node)]);
 const jobState = job => status(...(labels[job.status] ?? [job.status]));
 const jobSource = job => job.demo ? "Fixture replay" : job.liveSample ? "Live sample" : "Jira Cloud";
 const repositoryLink = repository => repository
@@ -171,55 +189,107 @@ const nodeProfile = node => node.profile ?? state.templates[node.template];
 
 function templateLibrary() {
     const entries = Object.entries(state.templates).sort(([, a], [, b]) => Number(Boolean(b.custom)) - Number(Boolean(a.custom)));
-    return `<aside class="surface aside" aria-label="Node templates">
-        <div class="template-heading"><h2>Node templates</h2>${button("New template", "new-template", "", "", "plus")}</div>
+    return `<aside class="surface" aria-label="Node templates">
+        <div class="section-head"><h2>Node templates</h2>${button("New template", "new-template", "", "compact", "plus")}</div>
         ${entries.map(([id, template]) => {
             const agent = template.custom ? state.agentNames[template.agent] : "";
-            const details = [agent, ...template.tools.map(tool => state.toolNames[tool])].filter(Boolean);
+            const tools = template.tools.map(tool => state.toolNames[tool]).join(", ");
             return `<div class="template-line" role="group" aria-label="${h(template.name)}">
                 ${icon(template.custom ? "fleet" : id)}
-                <div><h3>${h(template.name)}</h3><p>${h(details.join(" · "))}</p>
-                    <div class="actions">
-                        ${button("Use template", "new-node", id)}
-                        ${template.custom ? button("Edit", "edit-template", id) : ""}
-                        ${button("Duplicate", "copy-template", id)}
-                    </div>
+                <div><h3>${h(template.name)}</h3><p>${agent ? h(agent) + " / " : ""}${h(tools)}</p></div>
+                <div class="actions">
+                    ${template.custom ? button("Edit", "edit-template", id, "flat compact") : ""}
+                    <button type="button" class="flat compact" data-action="copy-template" data-id="${h(id)}"
+                        title="Duplicate" aria-label="Duplicate">${icon("copy")}</button>
+                    ${button("Use template", "new-node", id, "compact")}
                 </div>
             </div>`;
         }).join("")}</aside>`;
 }
 
-function fleetView() {
-    const { nodes, openJobs, accounts, agentNames, toolNames } = state;
-    const counts = [
-        [nodes.filter(node => !node.blocker && !node.waitingFor).length, "Ready now"],
-        [nodes.filter(activeRun).length, "Running"],
-        [openJobs, "Open tickets"],
-        [dollars(accounts.reduce((sum, account) => sum + account.spent, 0)), "Tracked this month"]
-    ];
-    const rows = nodes.map(node => {
-        const job = activeRun(node) ?? state.jobs.find(job => job.nodeId === node.id);
+function workerRows() {
+    const { nodes, accounts, agentNames, toolNames } = state;
+    const search = nodeQuery.toLowerCase().trim();
+    const matches = nodes.filter(node => {
+        if (nodeFilter !== "all" && nodeStatus(node) !== nodeFilter) return false;
         const account = byId(accounts, node.accountId);
-        const meta = [agentNames[node.agent], node.model ?? account?.model, nodeProfile(node).name, ...node.tools.map(tool => toolNames[tool])].filter(Boolean);
-        const activity = job ? `<a class="activity-link" href="#jobs/${job.id}">
-            ${icon("activity")}${h(job.ticket.key)} · ${job.status === "running" ? h(job.progress?.at(-1)?.title ?? "Starting") : h(labels[job.status]?.[0])}
-            <span>${stamp(job.createdAt)}</span>${icon("next")}</a>` : "";
-        const help = node.setup?.running || (!node.paired && node.setup?.failed) ? node.setup.message : node.blocker;
-        return row(`${h(node.name)} ${nodeState(node)}`, meta.map(h).join(" · ") +
-            (help ? `<span class="worker-help">${h(help)}</span>` : "") + activity,
-            button(node.paired || node.setup?.running ? "Manage" : "Set up", "manage-node", node.id));
+        return [node.name, agentNames[node.agent], node.model ?? account?.model, account?.name, nodeProfile(node).name,
+            ...node.tools, ...node.tools.map(tool => toolNames[tool])].join(" ").toLowerCase().includes(search);
     });
-    const main = surface("Worker nodes", rows.length ? list(rows)
-        : empty("fleet", "No nodes yet", "Create a node, then connect a worker.", button("Create your first node", "new-node")),
-        `<span class="muted">${nodes.filter(node => node.online).length} of ${nodes.length} online</span>`);
-    return `<div class="stats">${counts.map(([count, label], index) => {
-        const href = index === 3 ? "#account" : index ? "#jobs" : "";
-        const text = `<strong>${count}</strong><span>${label}</span>`;
-        return href ? `<a href="${href}">${text}</a>` : `<div>${text}</div>`;
-    }).join("")}</div>
-        <div class="columns">${main}${templateLibrary()}</div>`;
+    if (!matches.length) return empty("search", "No matching nodes", "Try another name, tool or state.", button("Clear filters", "clear-nodes"));
+    return `<table class="workers" aria-label="Worker nodes">
+        <thead><tr><th scope="col">Node</th><th scope="col">Status</th><th scope="col">Agent and model</th>
+            <th scope="col">Runtime tools</th><th scope="col">Latest run</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody>${matches.map(node => {
+            const account = byId(accounts, node.accountId);
+            const job = activeRun(node) ?? state.jobs.find(job => job.nodeId === node.id);
+            const latest = job ? `<a class="last-run" href="#jobs/${job.id}" title="${stamp(job.createdAt)}">
+                <code>${h(job.ticket.key)}</code><small>${h(job.status === "running" ? job.progress?.at(-1)?.title ?? "Starting" : labels[job.status]?.[0])}</small>
+            </a>` : '<span class="muted">No runs yet</span>';
+            const useSetup = !node.paired && !node.setup?.running;
+            const help = node.setup?.running || (!node.paired && node.setup?.failed) ? node.setup.message
+                : useSetup || node.paused || !node.online || node.costReviewJobId ? "" : node.blocker;
+            const model = node.model ?? account?.model;
+            return `<tr>
+                <th scope="row"><div class="worker-name">
+                    <span class="machine${node.online ? " connected" : ""}">${icon("fleet")}</span>
+                    <div>${h(node.name)}<small>${h(nodeProfile(node).name)}</small></div>
+                </div></th>
+                <td class="worker-state">${nodeState(node)}${help ? `<small class="worker-help">${h(help)}</small>` : ""}</td>
+                <td class="worker-agent">${h(agentNames[node.agent])}${model ? `<small>${h(model)}</small>` : ""}</td>
+                <td class="worker-tools"><div>${node.tools.map(tool => `<span>${h(toolNames[tool])}</span>`).join("")}</div></td>
+                <td class="worker-run">${latest}</td>
+                <td class="worker-action">${button(useSetup ? "Set up" : "Manage", "manage-node", node.id, "compact")}</td>
+            </tr>`;
+        }).join("")}</tbody></table>`;
 }
 
+function accountWarnings() {
+    return state.accounts.filter(account => account.unpricedJobId && account.enabled && account.budget != null).map(account => {
+        const held = state.nodes.filter(node => node.costReviewJobId === account.unpricedJobId);
+        if (!held.length) return "";
+        return `<div class="account-warning">${icon("clock")}
+            <span><strong>${held.length} ${held.length === 1 ? "worker" : "workers"} on hold.</strong> Review the missing charge for ${h(account.name)} to resume work.</span>
+            <a href="#jobs/${h(account.unpricedJobId)}">Review cost ${icon("next")}</a></div>`;
+    }).join("");
+}
+
+function recentRuns() {
+    const jobs = [...state.jobs].sort((a, b) => Number(b.status === "running") - Number(a.status === "running")).slice(0, 5);
+    const runs = jobs.map(job => `<li><a href="#jobs/${job.id}" class="recent-run">
+        <span class="run-title"><code>${h(job.ticket.key)}</code><span>${h(job.ticket.title)}</span></span>
+        <span class="run-worker">${h(byId(state.nodes, job.nodeId)?.name ?? "Unassigned")}</span>
+        ${jobState(job)}<time datetime="${h(job.createdAt)}">${stamp(job.createdAt)}</time>
+    </a></li>`);
+    return surface("Recent runs", runs.length ? list(runs) : empty("jobs", "No runs yet", "Run a demo to test a connected worker.",
+        button("Run demo", "demo", "", "", "play")), `<a class="more" href="#jobs">All tickets ${icon("next")}</a>`);
+}
+
+function fleetView() {
+    const { nodes, openJobs, accounts } = state;
+    const ready = nodes.filter(node => nodeStatus(node) === "ready").length;
+    const running = nodes.filter(activeRun).length;
+    const spend = dollars(accounts.reduce((sum, account) => sum + account.spent, 0));
+    const filter = nodes.length ? `<div class="node-controls">
+        <label class="queue-search">${icon("search")}<input type="search" id="node-query" aria-label="Search nodes" placeholder="Search nodes" value="${h(nodeQuery)}"></label>
+        <select id="node-filter" aria-label="Filter node status">${option("all", "All states", nodeFilter)}
+            ${Object.entries(nodeLabels).map(([id, [label]]) => option(id, label, nodeFilter)).join("")}</select>
+    </div>` : "";
+    return `<div class="fleet-summary">
+        <span>${icon("fleet")}<b>${nodes.filter(node => node.online).length}/${nodes.length}</b> online</span>
+        <span>${icon("check")}<b>${ready}</b> ready</span>
+        <a href="#jobs">${icon("activity")}<b>${running}</b> running</a>
+        <a href="#jobs">${icon("jobs")}<b>${openJobs}</b> open ${openJobs === 1 ? "ticket" : "tickets"}</a>
+        <a href="#account">${icon("account")}<b>${spend}</b> this month</a>
+    </div>
+    <section class="surface fleet-panel">
+        <div class="section-head"><h2>Worker nodes</h2>${filter}</div>
+        <div id="worker-rows">${nodes.length ? workerRows()
+            : empty("fleet", "No nodes yet", "Create a node from a template and connect your first worker.", button("Create node", "new-node", "", "primary", "plus"))}</div>
+        ${accountWarnings()}
+    </section>
+    <div class="fleet-lower">${recentRuns()}${templateLibrary()}</div>`;
+}
 const filters = {
     all: ["All", () => true],
     open: ["Open", job => ["running", "queued", "unassigned"].includes(job.status)],
@@ -240,10 +310,10 @@ function queueRows() {
             job.finishedAt && job.startedAt ? elapsed(job) : null].filter(Boolean);
         const note = job.status === "running" ? job.progress?.at(-1)?.title ?? "Starting worker"
             : job.publication?.error ?? (job.publication?.status === "publishing" ? "Opening pull request…" : job.reason);
-        const pr = job.publication?.status === "published" ? ` · <a href="${h(job.publication.url)}" target="_blank" rel="noopener noreferrer">PR #${job.publication.number}</a>` : "";
+        const pr = job.publication?.status === "published" ? `<a href="${h(job.publication.url)}" target="_blank" rel="noopener noreferrer">PR #${job.publication.number}</a>` : "";
         return `<li class="job-row"${selectedJob() === job.id ? ' aria-current="true"' : ""}>
             <div class="job-summary"><a href="#jobs/${job.id}"><strong>${h(job.ticket.key)}</strong> ${h(job.ticket.title)}</a>
-            <p class="meta">${info.map(h).join(" · ")}${pr}</p>
+            <p class="meta">${info.map(value => `<span>${h(value)}</span>`).join("")}${pr}</p>
             ${note ? `<p class="job-note ${job.status === "failed" ? "failure" : ""}">${h(note)}</p>` : ""}</div>
             ${jobState(job)}${button("Details", "job-details", job.id, "flat", "next")}</li>`;
     }));
@@ -263,17 +333,22 @@ function jobsView() {
 }
 
 function accountView() {
-    const rows = state.accounts.map(account => row(h(account.name),
-        `${h(state.accountNames[account.agent])}${account.workerKey ? " · Key on worker" : ""} · ${h(account.model)} · ${dollars(account.spent)} tracked${account.budget == null ? "" : ` of ${dollars(account.budget)} cap`}
-         · ${account.inputTokens.toLocaleString()} input / ${account.outputTokens.toLocaleString()} output tokens${account.unpriced
-            ? ` · ${account.unpriced} unpriced · <a href="#jobs/${account.unpricedJobId}">Review missing cost</a>` : ""}`,
-        (!account.enabled ? status("Disabled") : account.budget != null && account.spent >= account.budget ? status("Cap reached", "bad")
-            : account.budget != null && account.unpriced ? status("On hold", "bad") : status("Enabled", "good"))
-            + button("Edit", "edit-account", account.id)));
+    const rows = state.accounts.map(account => {
+        const capped = account.budget != null;
+        const enabled = !account.enabled ? status("Disabled") : capped && account.spent >= account.budget ? status("Cap reached", "bad")
+            : capped && account.unpriced ? status("On hold", "wait") : status("Enabled", "good");
+        const usage = account.budget > 0 ? `<progress aria-label="Monthly spending for ${h(account.name)}" max="${account.budget}" value="${Math.min(account.spent, account.budget)}"></progress>` : "";
+        return `<li class="provider">
+            <div><h3>${h(account.name)}</h3><span class="muted">${h(state.accountNames[account.agent])}${account.workerKey ? " (key on worker)" : ""}</span></div>
+            <div><code>${h(account.model)}</code>
+                <p class="muted">${account.inputTokens.toLocaleString()} input / ${account.outputTokens.toLocaleString()} output tokens</p></div>
+            <div class="usage"><strong>${dollars(account.spent)}</strong> ${capped ? `of ${dollars(account.budget)} limit` : "tracked"}${usage}
+                ${account.unpriced ? `<a href="#jobs/${h(account.unpricedJobId)}">Review missing cost (${account.unpriced})</a>` : ""}</div>
+            <div class="actions">${enabled}${button("Edit", "edit-account", account.id, "compact")}</div></li>`;
+    });
     return surface("API accounts", rows.length ? list(rows)
         : empty("account", "No provider accounts", "Add a provider API key and choose a default model for your workers.", button("Add an account", "new-account")));
 }
-
 function secretView() {
     const rows = state.secrets.map(secret => row(`<code>${h(secret.name)}</code>`,
         secret.nodeIds.map(id => h(byId(state.nodes, id)?.name)).join(" · "),
@@ -291,6 +366,15 @@ function routeView() {
     ]));
 }
 
+function matchingControl(view, control) {
+    if (control.isConnected) return control;
+    if (control.id) return document.getElementById(control.id);
+    if (control.type === "search") return view.querySelector(".queue-search input");
+    if (control.href) return [...view.querySelectorAll("a")].find(el => el.href === control.href);
+    return [...view.querySelectorAll("button[data-action]")].find(el =>
+        el.dataset.action === control.dataset.action && el.dataset.id === control.dataset.id);
+}
+
 function paint() {
     const view = document.querySelector("#view");
     if (!view) return;
@@ -302,9 +386,7 @@ function paint() {
     view.innerHTML = next;
     rendered = next;
     if (focus) {
-        const equivalent = focus.type === "search" ? view.querySelector(".queue-search input")
-            : [...view.querySelectorAll("button[data-action], a")].find(el => focus.href
-                ? el.href === focus.href : el.dataset.action === focus.dataset.action && el.dataset.id === focus.dataset.id);
+        const equivalent = matchingControl(view, focus);
         equivalent?.focus({ preventScroll: true });
         if (caret != null) equivalent?.setSelectionRange(caret, caret);
     }
@@ -321,13 +403,16 @@ const form = (type, content, submit, id = "") => `<form data-form="${type}" data
 
 function showEditor(title, description, body, kind, id = "", focus = true) {
     if (!["job-details", "missing-job"].includes(kind) && selectedJob()) history.replaceState(null, "", "#jobs");
+    if (!editor) listScroll = window.scrollY;
     editor = { kind, id };
     const target = document.querySelector("#editor");
-    target.innerHTML = `<div class="editor-title"><div><h2 tabindex="-1">${h(title)}</h2>
-        ${description ? `<p class="muted">${h(description)}</p>` : ""}</div>${button("Close", "close", "", "flat", "close")}</div>${body}`;
-    if (focus) target.querySelector("h2").focus({ preventScroll: true });
-    if (focus && (target.getBoundingClientRect().top < 0 || target.getBoundingClientRect().bottom > innerHeight)) {
-        target.scrollIntoView({ block: "start" });
+    target.dataset.kind = kind;
+    target.innerHTML = `${button(`Back to ${pages[page][1]}`, "close", "", "flat back", "back")}
+        <div class="surface editor-panel"><div class="editor-title"><h1 tabindex="-1">${h(title)}</h1>
+        ${description ? `<p class="muted">${h(description)}</p>` : ""}</div>${body}</div>`;
+    if (focus) {
+        window.scrollTo(0, 0);
+        target.querySelector("h1").focus({ preventScroll: true });
     }
 }
 
@@ -405,7 +490,7 @@ function templateForm(profile = { tools: [] }, id = "") {
                     </div>
                 </div>
                 <aside class="builder-preview" aria-label="Template preview">
-                    <h3>Node preview</h3><div id="template-preview"></div>
+                    <h3>${icon("fleet")}Node preview</h3><div id="template-preview"></div>
                     <div class="keyword-test">${field("Test a ticket", "sample", "", 'maxlength="500" placeholder="Paste a title or label"')}
                         <p id="keyword-result" role="status" class="field-help"></p>
                     </div>
@@ -643,7 +728,10 @@ function chooseModel(fieldset, id) {
 app.addEventListener("input", event => {
     if (event.target.form?.dataset.form === "template") previewTemplate(event.target.form);
     if (event.target.matches("[data-model-query]")) renderModels(event.target.closest(".model-browser"), 0);
-    if (event.target.matches(".queue-search input")) {
+    if (event.target.id === "node-query") {
+        nodeQuery = event.target.value;
+        document.querySelector("#worker-rows").innerHTML = workerRows();
+    } else if (event.target.matches(".queue-search input")) {
         jobQuery = event.target.value;
         document.querySelector("#queue-rows").innerHTML = queueRows();
     }
@@ -862,7 +950,7 @@ function pullRequest(job) {
 function jobDetails(id, focus = true) {
     const job = byId(state.jobs, id);
     if (!job) {
-        showEditor("Run unavailable", "This run could not be found. Check the link or open a recent run below.", "", "missing-job", id, focus);
+        showEditor("Run unavailable", "Check the link or return to Tickets to open a recent run.", "", "missing-job", id, focus);
         return;
     }
     if (selectedJob() !== id) history.pushState(null, "", `#jobs/${id}`);
@@ -928,8 +1016,10 @@ async function fetchDashboard() {
         if (!page) showPage();
         else paint();
         const badge = document.querySelector(".connection");
-        badge.textContent = "Panel connected";
-        badge.classList.remove("offline");
+        if (badge.classList.contains("offline")) {
+            badge.classList.remove("offline");
+            badge.textContent = "Connected";
+        }
         if (editor?.kind === "demo") updateDemo();
         if (editor?.kind === "manage-node") {
             const node = byId(state.nodes, editor.id);
@@ -966,13 +1056,20 @@ async function fetchDashboard() {
                 <p class="muted">${h(error.message)}</p>${button("Try again", "refresh")}</div></main>`;
         } else {
             const badge = document.querySelector(".connection");
-            badge.textContent = "Connection lost";
-            badge.classList.add("offline");
+            if (!badge.classList.contains("offline")) {
+                badge.textContent = "Connection lost";
+                badge.classList.add("offline");
+            }
         }
     }
 }
 
 app.addEventListener("change", event => {
+    if (event.target.id === "node-filter") {
+        nodeFilter = event.target.value;
+        document.querySelector("#worker-rows").innerHTML = workerRows();
+        return;
+    }
     const form = event.target.form;
     if (form?.dataset.form === "demo") updateDemo();
     if (form?.dataset.form === "account" && form.elements.workerKey && ["agent", "workerKey"].includes(event.target.name)) {
@@ -991,7 +1088,9 @@ app.addEventListener("change", event => {
         form.elements.inputRate.value = "";
         form.elements.outputRate.value = "";
     }
-    if (event.target.closest(".model-browser")) renderModels(event.target.closest(".model-browser"), 0);
+    // Search updates on input. Rebuilding the list on blur would remove the clicked model.
+    const browser = event.target.closest(".model-browser");
+    if (browser && !event.target.matches("[data-model-query]")) renderModels(browser, 0);
     if (!["node", "template"].includes(form?.dataset.form)) return;
     if (event.target.name === "template") {
         const profile = state.templates[form.elements.template.value];
@@ -1121,7 +1220,9 @@ function closeEditor() {
     document.querySelector("#editor")?.replaceChildren();
     editor = null;
     paint();
-    (editorTrigger?.isConnected ? editorTrigger : document.querySelector(".heading button"))?.focus({ preventScroll: true });
+    window.scrollTo(0, listScroll);
+    const trigger = editorTrigger && matchingControl(document.querySelector("#view"), editorTrigger);
+    (trigger ?? document.querySelector(".heading button"))?.focus({ preventScroll: true });
 }
 
 function downloadCompose() {
@@ -1133,6 +1234,12 @@ function downloadCompose() {
 }
 
 app.addEventListener("click", async event => {
+    const link = event.target.closest(".topbar a");
+    if (editor && link?.hash === location.hash && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+        event.preventDefault();
+        closeEditor();
+        return;
+    }
     const target = event.target.closest("button[data-action]");
     if (!target) return;
     const { action, id } = target.dataset;
@@ -1140,6 +1247,13 @@ app.addEventListener("click", async event => {
     target.disabled = true;
     try {
         switch (action) {
+            case "clear-nodes":
+                nodeFilter = "all";
+                nodeQuery = "";
+                rendered = "";
+                paint();
+                document.querySelector("#node-query")?.focus({ preventScroll: true });
+                break;
             case "filter":
             case "clear-filter":
                 jobFilter = id || "all";

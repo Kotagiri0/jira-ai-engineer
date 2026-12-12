@@ -12,6 +12,9 @@ const assets = {
     "/fleet.css": ["fleet.css", "text/css"],
     "/fleet.js": ["fleet.js", "text/javascript"],
     "/keywords.js": ["keywords.js", "text/javascript"],
+    "/fonts/geist.woff2": ["fonts/geist.woff2", "font/woff2"],
+    "/fonts/geist-mono.woff2": ["fonts/geist-mono.woff2", "font/woff2"],
+    "/mark.svg": ["mark.svg", "image/svg+xml"],
     "/lucide.svg": ["lucide.svg", "image/svg+xml"]
 };
 
@@ -65,9 +68,9 @@ export async function createFleetServer(config) {
         response.setHeader("cache-control", "no-store");
         response.setHeader("x-content-type-options", "nosniff");
         response.setHeader("referrer-policy", "no-referrer");
-        response.setHeader("content-security-policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+        response.setHeader("content-security-policy", "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
         const send = (status, type, body) => {
-            response.writeHead(status, { "content-type": `${type}; charset=utf-8` });
+            response.writeHead(status, { "content-type": type.startsWith("font/") ? type : `${type}; charset=utf-8` });
             response.end(body);
         };
         const json = (status, body) => send(status, "application/json", JSON.stringify(body));
@@ -88,7 +91,7 @@ export async function createFleetServer(config) {
             const post = request.method === "POST";
             if (request.method === "GET" && Object.hasOwn(assets, pathname)) {
                 const [file, type] = assets[pathname];
-                return send(200, type, fs.readFileSync(new URL(`./ui/${file}`, import.meta.url), "utf8"));
+                return send(200, type, fs.readFileSync(new URL(`./ui/${file}`, import.meta.url)));
             }
             if (post && pathname === "/api/jira") {
                 const secret = config.env.JAI_JIRA_WEBHOOK_SECRET;

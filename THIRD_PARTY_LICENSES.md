@@ -27,3 +27,7 @@ THE SOFTWARE.
 ## Lucide
 
 The fleet dashboard uses Lucide icons under the ISC license, with MIT notices for Feather-derived icons. The notices and upstream revision are included in [the SVG sprite](src/fleet/ui/lucide.svg). [Lucide license](https://lucide.dev/license)
+
+## Geist
+
+The dashboard serves the Latin variable fonts from [Geist](https://github.com/vercel/geist-font), distributed by Fontsource as `@fontsource-variable/geist` and `@fontsource-variable/geist-mono` 5.3.1. Both use the SIL Open Font License 1.1. See the [Geist license](src/fleet/ui/fonts/geist-LICENSE.txt) and [Geist Mono license](src/fleet/ui/fonts/geist-mono-LICENSE.txt).

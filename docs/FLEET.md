@@ -15,6 +15,12 @@ Install the panel dependencies once with `npm ci --ignore-scripts --omit=optiona
 4. When the node is online, go to **Tickets** and submit a fixture. For example, choose the `eqeqeq` scenario. The first run downloads the pinned ESLint revision and installs its dependencies.
 5. Open **Details** on the verified job to review checks and download the draft PR body and patch. The guardrail fixture demonstrates a blocked job.
 
+## Find a worker
+
+Open **Nodes** and search by worker name, template, agent, model, provider account or runtime tool. Combine the search with the status filter to find a **Ready** worker. The online count includes connected workers that are busy, paused or on hold. Choose **Manage** to check a worker or **Set up** to connect it. The back button and Escape return to the filtered list.
+
+Select a ticket under **Latest run** or **Recent runs** for activity, checks and artifacts. If workers share a capped account with a missing charge, **Review cost** opens the run that needs attention. Verify the amount in the provider’s billing history before recording it.
+
 ## Node templates
 
 1. In **Nodes → Node templates**, select **New template** or **Duplicate**. To start from a configured worker, open its settings and select **Save as template**.

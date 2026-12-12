@@ -44,6 +44,15 @@ test("signed Jira intake routes a single job and delivers credentials only to th
         body: body === undefined ? undefined : JSON.stringify(body)
     });
     assert.deepEqual(await (await request("/health")).json(), { ok: true });
+    const home = await request("/");
+    assert.match(home.headers.get("content-security-policy"), /font-src 'self'/);
+    assert.match(await home.text(), /href="\/mark.svg"/);
+    assert.match((await request("/mark.svg")).headers.get("content-type"), /^image\/svg\+xml/);
+    for (const font of ["geist", "geist-mono"]) {
+        const response = await request(`/fonts/${font}.woff2`);
+        assert.equal(response.headers.get("content-type"), "font/woff2");
+        assert.equal(Buffer.from(await response.arrayBuffer()).toString("ascii", 0, 4), "wOF2");
+    }
     assert.equal((await request("/api/dashboard")).status, 401);
     for (const action of ["ssh-key", "ssh-install"]) {
         assert.equal((await request(`/api/nodes/0000000000000000/${action}`, {}, { origin })).status, 401);
@@ -364,10 +373,13 @@ test("busy workers queue on a shared cap and availability follows the actual cla
     assert.equal(claimed.id, second.id);
     b.finish(claimed, {});
     assert.match(a.view().blocker, /no cost data/);
+    assert.equal(a.view().costReviewJobId, claimed.id);
+    assert.equal(b.view().costReviewJobId, claimed.id);
     assert.equal(fleet.dashboard().accounts[0].unpricedJobId, claimed.id);
     assert.throws(() => fleet.recordCost(claimed.id, -1), /provider charge/);
     assert.throws(() => fleet.recordCost(claimed.id, null), /provider charge/);
     fleet.recordCost(claimed.id, 0.25);
+    assert.equal(a.view().costReviewJobId, undefined);
     assert.equal(a.view().blocker, null);
     assert.equal(fleet.dashboard().accounts[0].spent, 1.25);
     assert.equal(fleet.dashboard().jobs[0].usage.source, "manual");
