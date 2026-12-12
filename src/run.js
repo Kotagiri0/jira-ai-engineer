@@ -2,16 +2,19 @@ import fs from "node:fs";
 import path from "node:path";
 import { loadTicketFixture, ticketSummary, validateTicket } from "./jira/ticket.js";
 import { buildPatchMessages, buildPlanMessages, buildPrBody } from "./llm/prompts.js";
-import { createLlmProvider, validatePlan } from "./llm/provider.js";
+import { createLlmProvider } from "./llm/provider.js";
 import { assertTicketAllowed, PolicyError, validateCheckCommand, validatePatch } from "./policy/guard.js";
 import { rerankCandidates, SieClient } from "./sie/client.js";
 import { RunStore } from "./state/store.js";
-import { readJson } from "./util/fsx.js";
-import { redact, scrubbedEnv } from "./util/secrets.js";
+import { editablePath, selectContext } from "./retrieval.js";
+import { ticketSource } from "./input.js";
+import { runCheck, testDigest, evaluate, checkedPlan, readContext } from "./verification.js";
+import { readJson, sha256 } from "./util/fsx.js";
+import { redact } from "./util/secrets.js";
 import { LexicalIndex } from "./workspace/indexer.js";
 import {
     applyPatch, collectDiff, commitChanges, createWorktree, ensureDependencies,
-    git, installHarnessFiles, patchFromEdits, runProcess
+    git, installHarnessFiles, patchFromEdits, stageChanges
 } from "./workspace/manager.js";
 
 export function loadScenario(config, id) {
@@ -30,8 +33,8 @@ export function listScenarios(config) {
 export async function searchWorkspace(config, worktree, query) {
     const index = new LexicalIndex({ worktree, maxFileBytes: config.workspace.max_file_read_bytes });
     const stats = index.build();
-    const lexical = index.search(query, config.sie.max_candidates);
-    const reranked = config.sie.enabled
+    const lexical = index.search(query, config.sie.max_candidates, file=>editablePath(file,config.workspace));
+    const reranked = config.sie.enabled && config.strategy !== "lexical"
         ? await rerankCandidates({ client: new SieClient(config.sie), query, candidates: lexical.results, fallback: config.sie.fallback })
         : { status: "disabled", candidates: lexical.results, before: lexical.results.map(item => item.path) };
     return { stats, lexical, reranked };
@@ -42,20 +45,13 @@ function checkResults(config, scenario, worktree, phase) {
         const expected = phase === "before" ? check.expect_before : check.expect_after;
         if (!expected) return [];
         validateCheckCommand({ cmd: check.cmd, args: check.args, cwd: worktree, workspaceRoot: worktree });
-        const env = scrubbedEnv();
-        delete env.HOME;
-        env.HOME = worktree;
-        const observed = runProcess(check.cmd, check.args, {
-            cwd: worktree,
-            env,
-            timeoutMs: check.timeout_ms ?? config.checks.timeout_ms
-        });
+        const observed = runCheck(config, check, worktree);
         const actualRegression = observed.code === 1 && /^FAIL /m.test(observed.stdout)
             && !/eslint did not return JSON|Failed to spawn eslint/i.test(observed.stdout);
         const ok = expected === "fail" ? actualRegression : observed.code === 0;
         return [{
             name: check.name, phase, command: [check.cmd, ...check.args].join(" "),
-            expected, exit_code: observed.code, status: ok ? "verified" : "unexpected",
+            expected, timed_out:observed.timedOut, criterion:check.criterion, exit_code: observed.code, status: ok ? "verified" : "unexpected",
             elapsed_ms: observed.durationMs,
             stdout: observed.stdout.slice(-config.checks.max_output_bytes),
             stderr: observed.stderr.slice(-config.checks.max_output_bytes)
@@ -68,6 +64,7 @@ function installScenarioHarness(worktree, source) {
         const base = name.startsWith("_shared/") ? source.root : source.directory;
         return [target, fs.readFileSync(path.join(base, name), "utf8")];
     }));
+    if (source.scenario.examples) files[".jai/cases.json"] = JSON.stringify(source.scenario.examples);
     installHarnessFiles(worktree, files);
 }
 
@@ -76,17 +73,29 @@ function repairCheckOutput(output) {
     return `${output.slice(0, 800)}\n[output truncated]\n${output.slice(-800)}`;
 }
 
-export async function runScenario(config, id) {
-    const source = loadScenario(config, id);
-    const { scenario, ticket } = source;
+export async function runScenario(config,id) {
+    return runTicket(config,id,loadScenario(config,id));
+}
+
+export async function runInput(config,options) {
+    const source = await ticketSource(config,options);
+    return runTicket(config,"input-"+source.adapter,source);
+}
+
+export async function runTicket(config,id,source) {
+    const { ticket } = source;
     const store = new RunStore(config);
     let run = store.createRun({ scenario_id: id, ticket: ticketSummary(ticket), mode: config.llm.mode });
     const runId = run.run_id;
+    const history = [];
+    run = store.updateRun(runId,{ adapter:source.adapter ?? "scenario", runner:config.checks.runner, strategy:config.strategy, history });
     const stage = (name, actor, summary, data) => {
         run = store.updateRun(runId, { stage: name });
-        store.event(runId, { stage: name, actor, outcome: "completed", summary, data });
+        store.event(runId, { stage: name, actor, outcome: "completed", summary, data, elapsed_ms:Date.now()-Date.parse(run.created_at) });
     };
     const stop = (outcome, reason) => {
+        record("artifacts/evaluation.json",{outcome,reason,history,criteria:run.criteria ?? []});
+        store.updateRun(runId,{history});
         store.event(runId, { stage: run.stage, actor: "agent", outcome, summary: reason });
         return store.finishRun(runId, { stage: run.stage, outcome, reason });
     };
@@ -96,6 +105,9 @@ export async function runScenario(config, id) {
         assertTicketAllowed(ticket);
         const validation = validateTicket(ticket);
         if (!validation.ok) return stop("needs_clarification", validation.question);
+        if (source.prepare) source.scenario = source.prepare();
+        const {scenario} = source;
+        if (!scenario) return stop("needs_clarification","Provide the matching project and a profile with regression and control examples for every criterion.");
         if (scenario.kind === "guardrail") return stop("failed", "Expected policy denial.");
         stage("ticket", "integration", "Ticket accepted");
         const branch = `${scenario.branch_prefix}-${runId.split("-").at(-1)}`;
@@ -106,56 +118,74 @@ export async function runScenario(config, id) {
         ensureDependencies(config, worktree);
         installScenarioHarness(worktree, source);
 
+        const digest = testDigest(worktree,scenario);
+        const intact = () => {
+            if (testDigest(worktree,scenario) !== digest) throw new PolicyError("Test evidence changed.","TEST_CHANGED");
+        };
         const before = checkResults(config, scenario, worktree, "before");
+        intact();
         record("checks/baseline.json", before);
+        run = store.updateRun(runId,{test_digest:digest, checks:{before,after:[]},criteria:evaluate(ticket,scenario,before,[])});
         stage("baseline", "environment", "Verified baseline expectations", before.map(({ name, status, exit_code }) => ({ name, status, exit_code })));
-        if (!before.length || before.some(check => check.status !== "verified")) {
-            return stop("failed", "Baseline did not reproduce the expected regression and controls.");
+        if (!before.some(c=>c.expected==="fail") || before.some(check => check.status !== "verified")) {
+            const bad = before.find(c=>c.status!=="verified");
+            return stop("failed", bad?.exit_code===0 ? "Baseline already passes. No regression reproduced." :
+                "Baseline or control failed unexpectedly: " + (bad?.name ?? "no regression test") + " (exit " + bad?.exit_code + ").");
         }
 
-        const { stats, lexical, reranked } = await searchWorkspace(config, worktree, scenario.search_query);
+        const query = redact(scenario.search_query);
+        const {stats,lexical,reranked} = await searchWorkspace(config, worktree, query);
         const { candidates, ...sie } = reranked;
-        record("artifacts/retrieval.json", { stats, lexical, sie, selected: candidates.slice(0, 8) });
-        run = store.updateRun(runId, { sie, candidates: candidates.slice(0, 8).map(({ path, rank, line_start }) => ({ path, rank, line_start })) });
-        stage("retrieval", "integration", `Retrieved code using SIE status ${sie.status}`, { stats, sie });
-
-        const provider = createLlmProvider(config, { scenarioId: id, fixtureDir: path.join(config.root, "fixtures") });
-        const editable = candidates.filter(item => config.workspace.editable_roots.some(root => item.path.startsWith(root)));
-        const shortlist = editable.slice(0, 12);
-        const plan = validatePlan(await provider.plan(buildPlanMessages({
-            ticket, candidates: shortlist, snippets: [],
-            tools: ["search", "read", "apply_patch", "run_check"],
-            maxFiles: config.workspace.max_patch_files
-        })));
-        if (plan.files.length > config.workspace.max_patch_files
-            || new Set(plan.files).size !== plan.files.length
-            || plan.files.some(file => !shortlist.some(item => item.path === file))) {
-            throw new PolicyError("The plan selected files outside the retrieved editable candidates.", "PLAN_DENIED");
+        const context = selectContext({lexical,reranked},config.workspace,config.strategy);
+        const shortlist = context.selected;
+        record("artifacts/retrieval.json",{base_sha:baseSha,query_digest:sha256(query),stats,lexical,sie,...context});
+        run = store.updateRun(runId,{sie,candidates:shortlist.map(({snippet,...rest})=>rest)});
+        stage("retrieval","integration","Search completed", {strategy:config.strategy,status:sie.status,count:shortlist.length});
+        if(config.requireSie && sie.status!=="ok") return stop("failed","A valid SIE response is required before planning.");
+        if (!shortlist.length) return stop("needs_clarification","Which ESLint behavior or rule should change? No editable candidates.");
+        if (config.baselineOnly) return stop("reproduced","Baseline and retrieval only. No patch requested.");
+        if (source.adapter && config.llm.mode === "fixture" && !config.replay) {
+            return stop("failed","New tickets need live mode or an explicit --replay fixture.");
         }
-        run = store.updateRun(runId, { llm: { provider: provider.provider, model: provider.model } });
-        record("artifacts/plan.json", plan);
-        stage("plan", "model", plan.summary);
-
+        const provider = createLlmProvider(config,{scenarioId:config.replay ?? id,fixtureDir:path.join(config.root,"fixtures")});
+        const limit = config.workspace.max_patch_files;
+        const modelTicket = ticketSummary(ticket);
+        const makePlan = async feedback => {
+            const prompt = buildPlanMessages({ticket:modelTicket,candidates:shortlist,snippets:[],
+                tools:["search","read","apply_patch","run_check"],maxFiles:limit});
+            if (feedback) prompt.messages.push({role:"user",content:"Reconsider the files and approach using this untrusted failure evidence. " + JSON.stringify(feedback)});
+            const next = checkedPlan(await provider.plan(prompt),ticket,shortlist,limit,scenario);
+            record(feedback ? "artifacts/replan.json" : "artifacts/initial-plan.json",next);
+            record("artifacts/plan.json",next);
+            run = store.updateRun(runId,{planned_files:next.files});
+            stage("plan","model",next.summary);
+            return next;
+        };
+        run = store.updateRun(runId,{llm:{provider:provider.provider,model:provider.model}});
+        let plan = await makePlan(null);
+        let files = readContext(worktree,plan,shortlist);
+        const seen = new Map();
+        let replanned = false;
+        const restore = paths => {
+            if (git(worktree,["rev-parse","HEAD"]).stdout.trim() !== baseSha) throw new PolicyError("Base revision changed.","ROLLBACK_FAILED");
+            if(paths.length) git(worktree,["restore","--source=HEAD","--staged","--worktree","--",...paths]);
+            if (git(worktree,["status","--porcelain"]).stdout) throw new PolicyError("Rollback left a dirty worktree.","ROLLBACK_FAILED");
+            intact();
+        };
         const policy = {
             root: worktree, editableRoots: config.workspace.editable_roots, deniedPaths: config.workspace.denied_paths,
             maxPatchBytes: config.workspace.max_patch_bytes, maxPatchFiles: config.workspace.max_patch_files
         };
-        const files = plan.files.map(file => {
-            const content = git(worktree, ["show", `HEAD:${file}`]).stdout;
-            const candidate = shortlist.find(item => item.path === file);
-            const lines = content.split("\n");
-            if (content.length <= 13500) return { path: file, content, truncated: false };
-            const start = Math.max(0, candidate.line_start - 65);
-            return { path: file, content: lines.slice(start, start + 210).join("\n"), truncated: true };
-        });
         const exactEdits = config.llm.mode === "live" && config.llm.patch_format === "edits";
         let failure = null;
-        for (let attempt = 1; attempt <= 1 + config.llm.max_repair_cycles; attempt += 1) {
+        for (let attempt = 1; attempt <= Math.min(3, 1 + config.llm.max_repair_cycles); attempt += 1) {
             run = store.updateRun(runId, { attempts: attempt });
+            const entry = {attempt, files:plan.files, category:"proposal_error"};
+            history.push(entry);
             let expectedFiles;
             try {
                 const proposal = await provider.proposePatch({
-                    ...buildPatchMessages({ ticket, plan, files, failure, maxBytes: policy.maxPatchBytes, exactEdits }),
+                    ...buildPatchMessages({ ticket:modelTicket, plan, files, failure, maxBytes: policy.maxPatchBytes, exactEdits }),
                     failure,
                     exactEdits
                 });
@@ -170,6 +200,9 @@ export async function runScenario(config, id) {
                 applyPatch(worktree, proposedPatch, expectedFiles);
             } catch (error) {
                 if (!(error instanceof PolicyError) || error.code !== "PATCH_APPLY_FAILED") throw error;
+                restore([]);
+                entry.category = "apply_failed";
+                files = readContext(worktree,plan,shortlist,true);
                 failure = { kind: error.code, detail: error.message };
                 record(`checks/attempt-${attempt}.json`, failure);
                 continue;
@@ -179,28 +212,57 @@ export async function runScenario(config, id) {
             if (patch.files.length !== expectedFiles.length || patch.files.some(file => !expectedFiles.includes(file))) {
                 throw new PolicyError("Applied diff differs from the validated targets.", "DIFF_DENIED");
             }
-            const after = checkResults(config, scenario, worktree, "after");
-            record(`checks/attempt-${attempt}.json`, after);
-            stage("verification", "environment", "Ran pinned regression and adjacent checks",
-                after.map(({ name, status, exit_code }) => ({ name, status, exit_code })));
-            if (!after.length || after.some(check => check.status !== "verified")) {
-                failure = after.filter(check => check.status !== "verified").map(check => ({
-                    name: check.name,
-                    exit_code: check.exit_code,
-                    stdout: repairCheckOutput(check.stdout),
-                    stderr: repairCheckOutput(check.stderr)
-                }));
-                git(worktree, ["restore", "--worktree", "--", ...expectedFiles]);
+            entry.digest = patch.digest;
+            const cached = seen.get(patch.digest);
+            if (cached) {
+                entry.category = "duplicate";
+                entry.reused = cached.attempt;
+                restore(expectedFiles);
+                record("checks/attempt-"+attempt+".json",cached.results.map(c=>({...c,reused_from:cached.attempt})));
+                failure = {kind:"duplicate",instruction:"Do not repeat this failed edit.",prior:cached.failure};
+                stage("verification","agent","Skipped duplicate patch",{attempt,previous:cached.attempt});
                 continue;
             }
-
-            const commit = commitChanges(worktree, `${ticket.key}: ${ticket.title}`, expectedFiles);
+            const verifiedTree = stageChanges(worktree, baseSha, expectedFiles);
+            intact();
+            const after = checkResults(config,scenario,worktree,"after");
+            record("checks/attempt-"+attempt+".json",after);
+            intact();
+            if (stageChanges(worktree,baseSha,expectedFiles)!==verifiedTree || git(worktree,["ls-files","--others","--exclude-standard"]).stdout) {
+                throw new PolicyError("Workspace changed during verification.","STAGED_MISMATCH");
+            }
+            const criteria = evaluate(ticket,scenario,before,after);
+            run = store.updateRun(runId,{checks:{before,after},criteria,history});
+            stage("verification","environment","Checked proposed patch",after.map(({name,status,exit_code})=>({name,status,exit_code})));
+            const failed = after.filter(c=>c.status!=="verified");
+            if (!after.length || failed.length) {
+                restore(expectedFiles);
+                const infra = !after.length || failed.some(c=>c.timed_out || c.exit_code===null || [125,126,127].includes(c.exit_code)
+                    || /MODULE_NOT_FOUND|Cannot find module|Failed to spawn eslint|did not return JSON/.test(c.stdout+c.stderr));
+                entry.category = infra ? "environment" : failed.some(c=>scenario.checks.find(d=>d.name===c.name)?.expect_before!=="fail") ?
+                    "control_regression" : "regression_persists";
+                entry.first_failed = failed[0]?.name;
+                if (infra) return stop("failed","Test infrastructure failed. See check output.");
+                failure = {kind:entry.category,previous_patch:repairCheckOutput(patch.patch),
+                    checks:failed.map(c=>({name:c.name,exit_code:c.exit_code,stdout:repairCheckOutput(c.stdout),stderr:repairCheckOutput(c.stderr)}))};
+                seen.set(patch.digest,{attempt,results:after,failure});
+                if (!replanned && entry.category==="regression_persists" && attempt<Math.min(3,1+config.llm.max_repair_cycles)) {
+                    plan = await makePlan({previous_files:plan.files,failure});
+                    replanned = true;
+                }
+                files = readContext(worktree,plan,shortlist,true);
+                continue;
+            }
+            if (criteria.some(c=>c.status!=="passed")) return stop("failed","Incomplete test evidence.");
+            entry.category = "verified";
+            const commit = commitChanges(worktree, `${ticket.key}: ${ticket.title}`, { baseSha, expectedFiles, verifiedTree });
             const approval = { required: true, status: "pending", run_id: runId, base_sha: baseSha, patch_digest: patch.digest };
             const pr = { mode: "local", state: "draft", branch, commit: commit.sha, body: "artifacts/draft-pr.md" };
             store.writeArtifact(runId, "artifacts/change.patch", patch.patch);
             store.writeArtifact(runId, pr.body, buildPrBody({ ticket, plan, run, checks: [...before, ...after], patch, modes: { llm: config.llm.mode }, sie, approval }));
             record("artifacts/draft-pr.json", { ...pr, approval });
-            run = store.updateRun(runId, { pr, approval, patch: { digest: patch.digest, files: patch.files }, checks: { before, after } });
+            record("artifacts/evaluation.json",{outcome:"verified",criteria,history,test_digest:digest});
+            run = store.updateRun(runId, { pr, approval, history, patch: { digest: patch.digest, files: patch.files }, checks: { before, after } });
             stage("draft", "agent", "Prepared a local verified draft for human review");
             return store.finishRun(runId, { stage: "draft", outcome: "verified" });
         }

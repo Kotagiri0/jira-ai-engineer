@@ -9,19 +9,19 @@
     ],
     "checks": [
       {
-        "criterion": "`typeof a == b` is reported but has no autofix; it offers the replaceOperator suggestion.",
+        "criterion": "AC1",
         "check": "regression"
       },
       {
-        "criterion": "`--fix` does not rewrite `typeof a == b`, so runtime behavior is unchanged.",
+        "criterion": "AC2",
         "check": "regression"
       },
       {
-        "criterion": "`typeof a == \"number\"` and `typeof a == typeof b` still autofix to strict equality.",
+        "criterion": "AC3",
         "check": "regression"
       },
       {
-        "criterion": "Comparisons of two literals of the same type, such as `true == true`, still autofix, and existing eqeqeq behavior is unchanged.",
+        "criterion": "AC4",
         "check": "regression"
       }
     ]

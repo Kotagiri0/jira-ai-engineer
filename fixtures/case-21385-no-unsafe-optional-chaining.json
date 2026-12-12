@@ -9,19 +9,19 @@
     ],
     "checks": [
       {
-        "criterion": "`function* gen(obj) { yield* obj?.items; }` reports no-unsafe-optional-chaining.",
+        "criterion": "AC1",
         "check": "regression"
       },
       {
-        "criterion": "Async delegated yield (`yield* await obj?.items`) is also reported.",
+        "criterion": "AC2",
         "check": "regression"
       },
       {
-        "criterion": "`yield* (obj?.items ?? [])` is not reported because the fallback makes it safe.",
+        "criterion": "AC3",
         "check": "regression"
       },
       {
-        "criterion": "Plain `yield obj?.items` and ordinary optional-chain reads remain unreported.",
+        "criterion": "AC4",
         "check": "regression"
       }
     ]

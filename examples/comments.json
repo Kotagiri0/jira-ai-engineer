@@ -1,0 +1,13 @@
+{
+  "key": "ESLINT-21332",
+  "project": "ESLINT",
+  "source_url": "https://github.com/eslint/eslint/pull/21332",
+  "title": "Multiple comments on a line count toward the function length limit",
+  "description": "With skipComments enabled, the maximum lines per function rule counts a line containing several comments as code. A function with braces on separate lines and only two comments on the middle line should fit a two-line limit.",
+  "acceptance_criteria": [
+    "Skip two block comments on one line.",
+    "Skip a block comment followed by a line comment.",
+    "Count a return between comments as code.",
+    "Count comments normally when skipComments is disabled."
+  ]
+}

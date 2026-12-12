@@ -25,3 +25,8 @@ jobs:
           node-version: "24"
       - run: npm test
       - run: npm run verify
+      - name: Replay JSON input with isolated checks
+        run: |
+          docker pull node:24-bookworm-slim
+          JAI_RUNNER=docker node bin/jai.js run --ticket-file examples/comments.json --profile comments --replay comments > replay.json
+          node -e 'const r = require("./replay.json"); if (r.outcome !== "verified" || r.checks.length !== 10) process.exit(1)'

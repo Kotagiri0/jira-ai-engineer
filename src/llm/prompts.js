@@ -37,7 +37,7 @@ export function buildPlanMessages(input) {
         `Select at most ${input.maxFiles} files. Every file must be one of the retrieved candidates.`
     ].join(" ");
     const candidateText = input.candidates.map(candidate =>
-        `--- candidate ${candidate.id} | ${candidate.path} | lexical_score=${candidate.score}\n${candidate.snippet}`
+        `--- candidate ${candidate.id} | ${candidate.path} | line=${candidate.line_start} lexical_score=${candidate.lexical_score ?? candidate.score} sie_score=${candidate.sie_score ?? 'none'}\n${candidate.snippet}`
     ).join("\n\n");
     const snippetText = input.snippets.map(file =>
         `--- file ${file.path}${file.truncated ? " (truncated)" : ""}\n${file.content}`
@@ -55,7 +55,7 @@ export function buildPlanMessages(input) {
         `AVAILABLE TOOLS: ${input.tools.join(", ")}`,
         "",
         "Produce the plan JSON with keys: summary, files, steps, checks, risk.",
-        "Each checks entry must contain criterion and check. Allowed check values are regression, adjacent, and upstream.",
+        "Cover EVERY acceptance criterion in order. Each checks entry must contain criterion (AC1, AC2, etc.) and check. Allowed check values are regression, adjacent, and upstream.",
         "Do not include code or a patch in this response."
     ].join("\n");
     return {
@@ -132,7 +132,7 @@ export function buildPatchMessages(input) {
         JSON.stringify(input.exactEdits ? input.plan.steps : input.plan, null, 2),
         "",
         "SOURCE FILES AT BASE REVISION:",
-        input.files.map(file => `--- ${file.path}${file.truncated ? " (truncated)" : ""}\n${file.content}`).join("\n\n"),
+        input.files.map(file => `--- ${file.path} from line ${file.start ?? 1}${file.truncated ? " (truncated)" : ""}\n${file.content}`).join("\n\n"),
         failureText,
         "",
         `Keep the change under ${input.maxBytes} bytes. Return JSON only.`
@@ -185,9 +185,9 @@ export function buildPrBody(input) {
         "",
         `## Provenance`,
         "",
-        "This draft was produced by the Jira AI Engineer harness. The patch was generated from the",
-        "base revision and the ticket only; the regression test is maintained outside the agent's",
-        "editable roots and was not visible to the patch model.",
+        modes.llm === "fixture" ? "This run replayed prewritten proposals against real checks." :
+            "The model received ticket and source context, with limited failure feedback during repair.",
+        "The runner validated the patch against independent checks outside the editable roots.",
         ""
     ];
     return lines.join("\n");

@@ -197,7 +197,7 @@ export function validateScoreResponse(json, items) {
     const scores = [];
     for (const entry of json.scores) {
         const id = String(entry?.item_id ?? "");
-        const score = Number(entry?.score);
+        const score = entry?.score;
         if (!expected.has(id)) {
             throw new SieError(`SIE returned an unknown item id: ${id}`, { kind: "invalid_response" });
         }

@@ -1,0 +1,61 @@
+{
+  "project": "ESLINT",
+  "base_sha": "152067f0f81f08b6cce9cf8eeaddb8558731b4f6",
+  "rule": "max-lines-per-function",
+  "acceptance_criteria": [
+    "Skip two block comments on one line.",
+    "Skip a block comment followed by a line comment.",
+    "Count a return between comments as code.",
+    "Count comments normally when skipComments is disabled."
+  ],
+  "cases": [
+    {
+      "criterion": "AC1",
+      "kind": "regression",
+      "code": "function test() {\n  /* A */ /* B */\n}",
+      "options": [
+        {
+          "max": 2,
+          "skipComments": true
+        }
+      ],
+      "reports": 0
+    },
+    {
+      "criterion": "AC2",
+      "kind": "regression",
+      "code": "function test() {\n  /* first */ // second\n}",
+      "options": [
+        {
+          "max": 2,
+          "skipComments": true
+        }
+      ],
+      "reports": 0
+    },
+    {
+      "criterion": "AC3",
+      "kind": "adjacent",
+      "code": "function test() {\n  /* A */ return 1; /* B */\n}",
+      "options": [
+        {
+          "max": 2,
+          "skipComments": true
+        }
+      ],
+      "reports": 1
+    },
+    {
+      "criterion": "AC4",
+      "kind": "adjacent",
+      "code": "function test() {\n  /* A */ /* B */\n}",
+      "options": [
+        {
+          "max": 2,
+          "skipComments": false
+        }
+      ],
+      "reports": 1
+    }
+  ]
+}

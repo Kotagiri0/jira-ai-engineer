@@ -66,7 +66,7 @@ export function validateTicket(ticket) {
     if (!Array.isArray(ticket.acceptance_criteria) || ticket.acceptance_criteria.length === 0) {
         reasons.push("missing acceptance criteria");
     }
-    if (!ticket.source_url) {
+    if (typeof ticket.source_url !== "string" || !/^https?:\/\/[^\s]+$/.test(ticket.source_url)) {
         reasons.push("missing source URL");
     }
     if (reasons.length > 0) {
@@ -212,9 +212,9 @@ export async function loadTicket(input) {
 export function ticketSummary(ticket) {
     return {
         key: ticket.key,
-        title: ticket.title,
+        title: redact(ticket.title),
         description: redact(ticket.description),
-        acceptance_criteria: ticket.acceptance_criteria.map(redact),
+        acceptance_criteria: ticket.acceptance_criteria.map(value=>redact(value)),
         project: ticket.project,
         labels: ticket.labels,
         source_url: ticket.source_url,

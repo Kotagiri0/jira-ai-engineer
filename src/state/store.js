@@ -103,7 +103,7 @@ export class RunStore {
      * @returns {any} run record
      */
     getRun(runId) {
-        if (!/^[A-Za-z0-9._-]+$/.test(runId)) {
+        if (!/^[A-Za-z0-9_-]+$/.test(runId)) {
             throw new Error(`Invalid run id: ${runId}`);
         }
         const file = path.join(this.root, runId, "run.json");
@@ -131,6 +131,7 @@ export class RunStore {
             ticket: updated.ticket,
             stage: updated.stage,
             outcome: updated.outcome,
+            summary:{adapter:updated.adapter,elapsed_ms:updated.elapsed_ms,sie:updated.sie?.status},
             mode: updated.mode,
             created_at: updated.created_at,
             updated_at: updated.updated_at

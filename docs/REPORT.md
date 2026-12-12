@@ -13,6 +13,16 @@ On 9 December 2026, revision `1d95a12` ran on NanoPi with `openai/gpt-6.2-sol` t
 
 The two-candidate Score smoke test returned HTTP 200 in 445 ms and ranked the relevant snippet first. In a separate same-candidate run, Hit@5 was 3/3 for lexical retrieval and 3/3 with SIE reranking. SIE scoring took 530–1,401 ms across the three examples.
 
+The retrieval artifacts from the three live patch runs also record the rank of the target rule.
+
+| Ticket | Lexical rank | SIE rank |
+| --- | ---: | ---: |
+| ESLINT-21368 | 2 | 2 |
+| ESLINT-21385 | 1 | 2 |
+| ESLINT-21436 | 1 | 1 |
+
+Across those runs, mean reciprocal rank was 0.833 for lexical retrieval and 0.667 with SIE. One file moved down one position. All three live patches still passed their checks on the first attempt.
+
 The archived demo uses fixture replay with live SIE.
 
 ## Fixture replay

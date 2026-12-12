@@ -10,6 +10,7 @@ import { validatePatch } from "../src/policy/guard.js";
 import { runScenario } from "../src/run.js";
 import { validateScoreResponse } from "../src/sie/client.js";
 import { RunStore } from "../src/state/store.js";
+import { commitChanges, git, stageChanges } from "../src/workspace/manager.js";
 
 test("the destructive fixture is blocked before checkout or model invocation", async t => {
     const runtime = fs.mkdtempSync(path.join(os.tmpdir(), "jai-"));
@@ -31,6 +32,30 @@ test("patch policy rejects a CI workflow edit", () => {
         root: process.cwd(), editableRoots: ["lib/"], deniedPaths: [".github/"],
         maxPatchBytes: 4096, maxPatchFiles: 2
     }), /denied/i);
+});
+
+test("the draft commit rejects a content change in a verified file", t => {
+    const worktree = fs.mkdtempSync(path.join(os.tmpdir(), "jai-tree-"));
+    t.after(() => fs.rmSync(worktree, { recursive: true, force: true }));
+    const file = path.join(worktree, "rule.js");
+    git(worktree, ["init", "--quiet"]);
+    fs.writeFileSync(file, "export default 1;\n");
+    git(worktree, ["add", "rule.js"]);
+    git(worktree, ["-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "-qm", "Base"]);
+    const baseSha = git(worktree, ["rev-parse", "HEAD"]).stdout.trim();
+    const expectedFiles = ["rule.js"];
+    const tested = "export default 2;\n";
+    fs.writeFileSync(file, tested);
+    const verifiedTree = stageChanges(worktree, baseSha, expectedFiles);
+    const proof = { baseSha, expectedFiles, verifiedTree };
+
+    fs.writeFileSync(file, "export default 3;\n");
+    assert.throws(() => commitChanges(worktree, "Draft fix", proof), { code: "STAGED_MISMATCH" });
+    assert.equal(git(worktree, ["rev-parse", "HEAD"]).stdout.trim(), baseSha);
+
+    fs.writeFileSync(file, tested);
+    const { sha } = commitChanges(worktree, "Draft fix", proof);
+    assert.equal(git(worktree, ["rev-parse", `${sha}^{tree}`]).stdout.trim(), verifiedTree);
 });
 
 test("SIE score mapping rejects unknown and missing candidate IDs", () => {

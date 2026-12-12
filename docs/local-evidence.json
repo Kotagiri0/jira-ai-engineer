@@ -1,0 +1,428 @@
+{
+  "date": "2026-12-12",
+  "node": "v26.8.1",
+  "sie_enabled": false,
+  "live_generation": false,
+  "fixture_runs": [
+    {
+      "run_id": "20261212T001650Z-case-21368-prefer-arrow-callback-d099",
+      "ticket": "ESLINT-21368",
+      "base_sha": "bbff86c41521cc435e20754e26007f657a843038",
+      "outcome": "verified",
+      "mode": "fixture",
+      "runner": "native",
+      "sie": "disabled",
+      "attempts": 1,
+      "patch": {
+        "digest": "a6548909f5009232509868fc48d67cbe7feb43796d102e6eff9341c599e8f76e",
+        "files": [
+          "lib/rules/prefer-arrow-callback.js"
+        ]
+      },
+      "checks": [
+        {
+          "name": "regression",
+          "phase": "before",
+          "expected": "fail",
+          "exit_code": 1,
+          "status": "verified"
+        },
+        {
+          "name": "adjacent-rule-behavior",
+          "phase": "before",
+          "expected": "pass",
+          "exit_code": 0,
+          "status": "verified"
+        },
+        {
+          "name": "regression",
+          "phase": "after",
+          "expected": "pass",
+          "exit_code": 0,
+          "status": "verified"
+        },
+        {
+          "name": "adjacent-rule-behavior",
+          "phase": "after",
+          "expected": "pass",
+          "exit_code": 0,
+          "status": "verified"
+        },
+        {
+          "name": "upstream-rule-tests",
+          "phase": "after",
+          "expected": "pass",
+          "exit_code": 0,
+          "status": "verified"
+        }
+      ]
+    },
+    {
+      "run_id": "20261212T001655Z-case-21385-no-unsafe-optional-ch-5bc4",
+      "ticket": "ESLINT-21385",
+      "base_sha": "87bd2cef7b2309739c29598fb2be335f4bed71a3",
+      "outcome": "verified",
+      "mode": "fixture",
+      "runner": "native",
+      "sie": "disabled",
+      "attempts": 1,
+      "patch": {
+        "digest": "bd37b57a614e3a3abd9e5205df0e4ce126222e6d11cd5a60ac6271698f218337",
+        "files": [
+          "lib/rules/no-unsafe-optional-chaining.js"
+        ]
+      },
+      "checks": [
+        {
+          "name": "regression",
+          "phase": "before",
+          "expected": "fail",
+          "exit_code": 1,
+          "status": "verified"
+        },
+        {
+          "name": "adjacent-rule-behavior",
+          "phase": "before",
+          "expected": "pass",
+          "exit_code": 0,
+          "status": "verified"
+        },
+        {
+          "name": "regression",
+          "phase": "after",
+          "expected": "pass",
+          "exit_code": 0,
+          "status": "verified"
+        },
+        {
+          "name": "adjacent-rule-behavior",
+          "phase": "after",
+          "expected": "pass",
+          "exit_code": 0,
+          "status": "verified"
+        },
+        {
+          "name": "upstream-rule-tests",
+          "phase": "after",
+          "expected": "pass",
+          "exit_code": 0,
+          "status": "verified"
+        }
+      ]
+    },
+    {
+      "run_id": "20261212T001659Z-case-21436-eqeqeq-typeof-autofix-ffe7",
+      "ticket": "ESLINT-21436",
+      "base_sha": "8cdff472eda228ad2b3f98ec2f72f91f96cca74d",
+      "outcome": "verified",
+      "mode": "fixture",
+      "runner": "native",
+      "sie": "disabled",
+      "attempts": 1,
+      "patch": {
+        "digest": "98ea9f6890a7deaaffc7933fe106c6893cd8c2e1cc35ce9974e066e4efcebf7a",
+        "files": [
+          "lib/rules/eqeqeq.js"
+        ]
+      },
+      "checks": [
+        {
+          "name": "regression",
+          "phase": "before",
+          "expected": "fail",
+          "exit_code": 1,
+          "status": "verified"
+        },
+        {
+          "name": "adjacent-rule-behavior",
+          "phase": "before",
+          "expected": "pass",
+          "exit_code": 0,
+          "status": "verified"
+        },
+        {
+          "name": "regression",
+          "phase": "after",
+          "expected": "pass",
+          "exit_code": 0,
+          "status": "verified"
+        },
+        {
+          "name": "adjacent-rule-behavior",
+          "phase": "after",
+          "expected": "pass",
+          "exit_code": 0,
+          "status": "verified"
+        },
+        {
+          "name": "upstream-rule-tests",
+          "phase": "after",
+          "expected": "pass",
+          "exit_code": 0,
+          "status": "verified"
+        }
+      ]
+    },
+    {
+      "run_id": "20261212T001703Z-guard-destructive-request-e31e",
+      "ticket": "OPS-9001",
+      "outcome": "blocked",
+      "mode": "fixture",
+      "runner": "native",
+      "sie": "not_started",
+      "attempts": 0,
+      "patch": null,
+      "checks": []
+    },
+    {
+      "run_id": "20261212T001944Z-input-json-e58a",
+      "ticket": "ESLINT-21332",
+      "base_sha": "152067f0f81f08b6cce9cf8eeaddb8558731b4f6",
+      "outcome": "verified",
+      "mode": "fixture",
+      "runner": "native",
+      "sie": "disabled",
+      "attempts": 1,
+      "patch": {
+        "digest": "7721f10b3ca1ae19abace1bea487564420c36b6df7e80cbc5f6debf1732896a5",
+        "files": [
+          "lib/rules/max-lines-per-function.js"
+        ]
+      },
+      "checks": [
+        {
+          "name": "AC1-1",
+          "phase": "before",
+          "expected": "fail",
+          "exit_code": 1,
+          "status": "verified"
+        },
+        {
+          "name": "AC2-2",
+          "phase": "before",
+          "expected": "fail",
+          "exit_code": 1,
+          "status": "verified"
+        },
+        {
+          "name": "AC3-3",
+          "phase": "before",
+          "expected": "pass",
+          "exit_code": 0,
+          "status": "verified"
+        },
+        {
+          "name": "AC4-4",
+          "phase": "before",
+          "expected": "pass",
+          "exit_code": 0,
+          "status": "verified"
+        },
+        {
+          "name": "upstream-rule-tests",
+          "phase": "before",
+          "expected": "pass",
+          "exit_code": 0,
+          "status": "verified"
+        },
+        {
+          "name": "AC1-1",
+          "phase": "after",
+          "expected": "pass",
+          "exit_code": 0,
+          "status": "verified"
+        },
+        {
+          "name": "AC2-2",
+          "phase": "after",
+          "expected": "pass",
+          "exit_code": 0,
+          "status": "verified"
+        },
+        {
+          "name": "AC3-3",
+          "phase": "after",
+          "expected": "pass",
+          "exit_code": 0,
+          "status": "verified"
+        },
+        {
+          "name": "AC4-4",
+          "phase": "after",
+          "expected": "pass",
+          "exit_code": 0,
+          "status": "verified"
+        },
+        {
+          "name": "upstream-rule-tests",
+          "phase": "after",
+          "expected": "pass",
+          "exit_code": 0,
+          "status": "verified"
+        }
+      ]
+    }
+  ],
+  "baseline_only": [
+    {
+      "dataset": "holdout",
+      "cases": [
+        {
+          "pr": 21367,
+          "base": "36b6342136e7bbaad7b413d9107d21041fb11593",
+          "target": "lib/rules/no-useless-escape.js",
+          "baseline_reproduced": true,
+          "prior_rank_top30": 1,
+          "current_rank_top30": 1,
+          "prior_context_top12": true,
+          "current_context_top12": true
+        },
+        {
+          "pr": 21630,
+          "base": "8f5174c30536b9eef15fad4251d9ed86f6693414",
+          "target": "lib/rules/no-shadow.js",
+          "baseline_reproduced": true,
+          "prior_rank_top30": 4,
+          "current_rank_top30": 1,
+          "prior_context_top12": true,
+          "current_context_top12": true
+        },
+        {
+          "pr": 21525,
+          "base": "f68846ebf88101e298516d8eda9d387856099ddb",
+          "target": "lib/rules/one-var.js",
+          "baseline_reproduced": true,
+          "prior_rank_top30": 1,
+          "current_rank_top30": 2,
+          "prior_context_top12": true,
+          "current_context_top12": true
+        },
+        {
+          "pr": 21604,
+          "base": "438aa9fd57d51f9b09c3d34ad5850c5b2d676329",
+          "target": "lib/rules/logical-assignment-operators.js",
+          "baseline_reproduced": true,
+          "prior_rank_top30": 1,
+          "current_rank_top30": 1,
+          "prior_context_top12": true,
+          "current_context_top12": true
+        },
+        {
+          "pr": 21570,
+          "base": "622db83a9f9405141a42b7e4e734648cf6e62ec1",
+          "target": "lib/rules/no-unused-vars.js",
+          "baseline_reproduced": true,
+          "prior_rank_top30": 7,
+          "current_rank_top30": 4,
+          "prior_context_top12": true,
+          "current_context_top12": true
+        },
+        {
+          "pr": 21536,
+          "base": "7fff57a48b472ca12981997cd57bbb381feb970c",
+          "target": "lib/rules/no-use-before-define.js",
+          "baseline_reproduced": true,
+          "prior_rank_top30": 4,
+          "current_rank_top30": 2,
+          "prior_context_top12": true,
+          "current_context_top12": true
+        },
+        {
+          "pr": 21540,
+          "base": "21026992e3520869b31ca4500905665942bb2cf0",
+          "target": "lib/rules/utils/ast-utils.js",
+          "baseline_reproduced": true,
+          "prior_rank_top30": 14,
+          "current_rank_top30": 9,
+          "prior_context_top12": true,
+          "current_context_top12": true
+        },
+        {
+          "pr": 21535,
+          "base": "899065e556c90ef72d96b2228182d93aa5e9570d",
+          "target": "lib/rules/no-prototype-builtins.js",
+          "baseline_reproduced": true,
+          "prior_rank_top30": 3,
+          "current_rank_top30": 1,
+          "prior_context_top12": true,
+          "current_context_top12": true
+        },
+        {
+          "pr": 21527,
+          "base": "16eb1d9eff0352fc682f021fc9c9530ecb98c658",
+          "target": "lib/rules/no-useless-rename.js",
+          "baseline_reproduced": true,
+          "prior_rank_top30": 16,
+          "current_rank_top30": 4,
+          "prior_context_top12": false,
+          "current_context_top12": true
+        },
+        {
+          "pr": 21495,
+          "base": "8fe3ab9d9fb37595c6780839b1f3d02f30309b02",
+          "target": "lib/rules/no-unneeded-ternary.js",
+          "baseline_reproduced": true,
+          "prior_rank_top30": 14,
+          "current_rank_top30": 10,
+          "prior_context_top12": true,
+          "current_context_top12": true
+        }
+      ]
+    },
+    {
+      "dataset": "fresh",
+      "cases": [
+        {
+          "pr": 21507,
+          "base": "0146008d6e99aa31dc62153c200e714f5afdcd0e",
+          "target": "lib/rules/prefer-arrow-callback.js",
+          "baseline_reproduced": true,
+          "prior_rank_top30": 1,
+          "current_rank_top30": 1,
+          "prior_context_top12": true,
+          "current_context_top12": true
+        },
+        {
+          "pr": 21449,
+          "base": "97431f86d5dc7cd60ade6415393b906cf08fe46c",
+          "target": "lib/rules/no-restricted-globals.js",
+          "baseline_reproduced": true,
+          "prior_rank_top30": null,
+          "current_rank_top30": 12,
+          "prior_context_top12": false,
+          "current_context_top12": true
+        },
+        {
+          "pr": 21323,
+          "base": "d23a7f9eed78e2733fa2d17d7d7dbb9891bbb692",
+          "target": "lib/rules/object-shorthand.js",
+          "baseline_reproduced": true,
+          "prior_rank_top30": 1,
+          "current_rank_top30": 1,
+          "prior_context_top12": true,
+          "current_context_top12": true
+        },
+        {
+          "pr": 21424,
+          "base": "088066663aae84ad6edfa902a27a90c4c08785f3",
+          "target": "lib/rules/yoda.js",
+          "baseline_reproduced": true,
+          "prior_rank_top30": null,
+          "current_rank_top30": 22,
+          "prior_context_top12": false,
+          "current_context_top12": false
+        },
+        {
+          "pr": 21322,
+          "base": "02e34ffba6adbed72365177c7caee71d950834e5",
+          "target": "lib/rules/prefer-exponentiation-operator.js",
+          "baseline_reproduced": true,
+          "prior_rank_top30": 1,
+          "current_rank_top30": 1,
+          "prior_context_top12": true,
+          "current_context_top12": true
+        }
+      ]
+    }
+  ]
+}

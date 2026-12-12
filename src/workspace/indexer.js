@@ -90,12 +90,13 @@ export class LexicalIndex {
     }
 
     /**
-     * BM25 search with a small filename boost.
+     * BM25 search with a small filename boost. When supplied, eligible
+     * restricts the context to source files and folds in rule documentation.
      * @param {string} query natural-language query
      * @param {number} [limit] number of results
      * @returns {{query:string, tokens:string[], durationMs:number, results:any[]}} ranked candidates
      */
-    search(query, limit = 30) {
+    search(query, limit = 30, eligible = null) {
         const started = Date.now();
         const tokens = [...new Set(tokenize(query))];
         const scored = [];
@@ -125,16 +126,34 @@ export class LexicalIndex {
             scored.push({ doc, score });
         }
         scored.sort((a, b2) => b2.score - a.score || a.doc.path.localeCompare(b2.doc.path));
-        const results = scored.slice(0, limit).map((entry, index) => ({
+        const rawPaths = scored.slice(0, limit).map(entry => entry.doc.path);
+        let pool = scored;
+        if (eligible) {
+            const scores = new Map(scored.map(({doc,score}) => [doc.path,score]));
+            pool = [];
+            for (const doc of this.docs) {
+                if (!eligible(doc.path)) continue;
+                const match = /^lib\/rules\/([^/]+)\.js$/.exec(doc.path);
+                const docScore = match ? scores.get("docs/src/rules/" + match[1] + ".md") ?? 0 : 0;
+                const sourceScore = scores.get(doc.path) ?? 0;
+                const score = sourceScore + 0.5 * docScore;
+                if (score > 0) pool.push({doc,score,sourceScore,docScore});
+            }
+            pool.sort((a,b) => b.score - a.score || a.doc.path.localeCompare(b.doc.path));
+        }
+        const results = pool.slice(0, limit).map((entry, index) => ({
             id: `c${index + 1}`,
             rank: index + 1,
             path: entry.doc.path,
             score: Number(entry.score.toFixed(6)),
+            source_score: entry.sourceScore,
+            documentation_score: entry.docScore,
             snippet: buildSnippet(entry.doc, tokens),
             line_start: snippetStartLine(entry.doc, tokens)
         }));
         return {
             query,
+            rawPaths,
             tokens,
             durationMs: Date.now() - started,
             results

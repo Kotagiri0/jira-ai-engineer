@@ -86,8 +86,12 @@ export function loadConfig(options = {}) {
     if (env.GITHUB_MODE) config.github.mode = env.GITHUB_MODE.toLowerCase();
     if (env.GITHUB_API_URL) config.github.api_url = env.GITHUB_API_URL;
     if (env.GITHUB_REPOSITORY) config.github.allowed_repository = env.GITHUB_REPOSITORY;
+    if (env.GITHUB_BASE_BRANCH) config.github.base_branch = env.GITHUB_BASE_BRANCH;
     config.github.token = env.GITHUB_TOKEN ?? "";
 
+    config.strategy = env.JAI_STRATEGY ?? "hybrid";
+    config.requireSie = env.JAI_REQUIRE_SIE === "1";
+    config.checks.runner = env.JAI_RUNNER ?? (config.llm.mode === "live" ? "docker" : "native");
     config.npmCache = path.join(root, ".npm-cache");
     config.varRoot = config.runtime.root;
     config.runsRoot = path.join(config.varRoot, "runs");
@@ -103,7 +107,7 @@ export function loadConfig(options = {}) {
  */
 export function publicConfig(config) {
     return {
-        project: config.project,
+        project: config.project, strategy:config.strategy, runner:config.checks.runner,
         repo: {
             upstream_url: config.repo.upstream_url,
             mirror_path: path.relative(config.root, config.repo.mirror_path),

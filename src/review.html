@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jira AI Engineer · Review</title>
+<style>
+*{box-sizing:border-box} body{margin:0;color:#152e38;background:#f6f7f5;font:15px/1.5 system-ui,sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;padding:18px 4%;background:#102e36;color:white}
+header b{font-size:19px;letter-spacing:-.6px}header span{font-size:12px;color:#b9e2d7;letter-spacing:.1em}
+main{width:92%;margin:26px auto;max-width:1450px;display:grid;grid-template-columns:minmax(235px,26%) minmax(0,1fr);gap:30px}
+aside,article{min-width:0}aside nav{max-height:77vh;overflow:auto}h1{font-size:clamp(21px,2.1vw,30px);letter-spacing:-.7px;line-height:1.25;margin:12px 0}
+h2{font-size:16px;margin:22px 0 9px}aside h2{margin-top:0}small,.sub{color:#536b72;font-size:13px}
+button{color:inherit;background:transparent;border:none;cursor:pointer;font:inherit;text-align:left;width:100%;padding:13px;border-bottom:1px solid #d6dfdb;display:block}
+button:hover,button[aria-current=true]{background:#e2eee9}button[aria-current=true]{box-shadow:inset 3px 0 #08765a}
+button small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:3px}
+article{background:white;border:1px solid #dce3e1;border-radius:12px;padding:clamp(14px,3vw,34px);overflow-wrap:anywhere}
+.tag{display:inline-block;background:#e8eef0;color:#304e59;padding:3px 8px;border-radius:5px;font:600 12px system-ui}
+.verified,.passed,.ok{color:#076147;background:#daf4e8}.failed,.blocked,.unexpected{color:#942826;background:#fde4df}
+.degraded,.pending,.needs_clarification{color:#804910;background:#fff0d6}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:8px 6px;border-bottom:1px solid #e3e8e7;text-align:left}th{font-size:12px;color:#587078;font-weight:500}
+details{border-top:1px solid #e1e8e5;padding:11px 0}summary{cursor:pointer;font-weight:600}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 ui-monospace,monospace;background:#f5f7f8;padding:12px}
+pre span{display:block}.plus{color:#00634c;background:#ddf6e8}.minus{color:#912d27;background:#ffebe7}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+@media(max-width:740px){main{grid-template-columns:1fr;gap:14px;margin-top:15px}aside nav{max-height:182px}table{font-size:12px}td,th{padding:6px 3px}}
+</style>
+<header><b>Jira AI Engineer</b><span>REVIEW / READ ONLY</span></header>
+<main><aside><h2>Recent runs</h2><nav></nav></aside><article aria-live="polite">Loading evidence…</article></main>
+<script>
+const nav=document.querySelector("nav"), panel=document.querySelector("article");
+const el=(parent,tag,text,cls="")=>{const node=document.createElement(tag);node.className=cls;if(text!=null)node.textContent=text;parent.append(node);return node};
+const badge=(parent,text)=>el(parent,"span",text??"—","tag "+text);
+function table(root,headers,rows){
+ const t=el(root,"table"), head=el(t,"tr");headers.forEach(h=>el(head,"th",h));
+ for(const cells of rows){const row=el(t,"tr");cells.forEach(value=>el(row,"td",value??"—"))}
+}
+function section(name,open=false){const d=el(panel,"details");d.open=open;el(d,"summary",name);return d}
+async function request(path){const r=await fetch(path);if(!r.ok)throw Error("Evidence unavailable");return r.json()}
+let selected=location.hash.slice(1), signature="", listSignature="";
+async function show(id){
+ const r=await request("/api/runs/"+encodeURIComponent(id));
+ if(selected!==id || signature===JSON.stringify(r))return;
+ signature=JSON.stringify(r);panel.replaceChildren();
+ const h=el(panel,"div",null,"row");el(h,"b",r.ticket.key);badge(h,r.outcome);
+ el(panel,"h1",r.ticket.title);el(panel,"p",r.ticket.description);
+ el(panel,"p",[r.adapter??"scenario","Model "+r.mode,"SIE "+r.sie.status,r.strategy,r.runner,r.stage,(r.elapsed_ms/1000).toFixed(1)+" s"].filter(Boolean).join("  ·  "),"sub");
+ if(r.blocked_reason)el(panel,"p",r.blocked_reason);
+ if(r.pr){
+ const decision=el(panel,"div",null,"row");
+ badge(decision,r.pr.mode==="github"?"GitHub draft":"Local draft");
+ if(r.mode==="fixture")el(decision,"small","Replay only · publication disabled");
+ else if(r.sie.status!=="ok")el(decision,"small","Publication requires a successful SIE run");
+ else badge(decision,"Publication "+r.approval.status);
+ if(r.pr.url)el(panel,"p",r.pr.url,"sub");
+ }
+ el(panel,"p",r.run_id+" / Base "+(r.base_sha??"not checked out"),"sub");
+ if(r.criteria?.length){el(panel,"h2","Acceptance criteria");table(panel,["ID","Requirement","Evidence","Result"],r.criteria.map(c=>[c.id,c.description,c.scope==="suite"?"Full suite":c.checks.join(", "),c.status]))}
+ if(r.checks.length){
+ el(panel,"h2","Verification");
+ const names=[...new Set(r.checks.map(c=>c.name))];
+ function cell(name,phase){const c=r.checks.find(c=>c.name===name&&c.phase===phase);return !c?"—":c.timed_out?"Timed out":(c.exit_code??"Error")+" · "+(c.expected==="fail"&&c.status==="verified"?"expected failure":c.status)}
+ table(panel,["Check","Before · exit","After · exit"],names.map(n=>[n,cell(n,"before"),cell(n,"after")]))}
+ if(r.diff){const d=section("Verified diff",true),code=el(d,"pre");for(const line of r.diff.split("\n"))el(code,"span",line||" ",line[0]==="+"?"plus":line[0]==="-"?"minus":"")}
+ if(r.draft)el(section("Draft pull request"),"pre",r.draft);
+ if(r.history?.length){const d=section("Patch attempts · "+r.history.length,r.history.length>1);
+ table(d,["Attempt","Files","Result","Details"],r.history.map(h=>[h.attempt,h.files.join(", "),h.category,h.reused?"Reused attempt "+h.reused:h.first_failed]))}
+ if(r.candidates.length){const d=section("Search and plan · "+r.candidates.length+" candidates");el(d,"p",r.sie.reason??[r.sie.model,r.sie.durationMs!=null?r.sie.durationMs+" ms":""].filter(Boolean).join(" · "),"sub");
+ table(d,["File","BM25","SIE","Plan"],r.candidates.map(c=>[c.path,c.lexical_rank,c.sie_rank,r.planned_files?.includes(c.path)?"Selected":""]))}
+ for(const a of r.evidence){const event=r.history?.find(h=>"attempt-"+h.attempt===a.name);const d=section(a.name+" · "+(event?.category??"test output"));
+ if(Array.isArray(a.results)){for(const c of a.results)el(d,"pre",[c.command,c.reused_from?"Reused attempt "+c.reused_from:"",c.stdout,c.stderr].filter(Boolean).join("\n"))}else el(d,"pre",a.results.detail)}
+}
+async function refresh(){try{
+ const rows=await request("/api/runs");if(!rows.length){panel.textContent="No runs yet.";return}
+ if(!rows.some(r=>r.run_id===selected))selected=rows[0].run_id;
+ const key=selected+JSON.stringify(rows);
+ if(key!==listSignature){listSignature=key;const pos=nav.scrollTop;nav.replaceChildren();
+ for(const r of rows){const b=el(nav,"button");b.setAttribute("aria-current",String(selected===r.run_id));
+ const top=el(b,"div",null,"row");el(top,"b",r.key);badge(top,r.outcome);
+ el(b,"small",r.title);el(b,"small",[r.adapter,r.mode,r.sie,r.elapsed_ms?(r.elapsed_ms/1000).toFixed(1)+" s":r.stage].filter(Boolean).join(" · "));
+ b.onclick=()=>{location.hash=r.run_id}}nav.scrollTop=pos}
+ await show(selected)
+ }catch(e){signature="";panel.textContent=e.message}}
+window.onhashchange=()=>{selected=location.hash.slice(1);refresh()};refresh();setInterval(refresh,3500)
+</script></html>

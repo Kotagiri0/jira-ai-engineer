@@ -216,8 +216,8 @@ export function readTrackedFile(worktree, relative, maxBytes) {
  */
 export function collectDiff(worktree) {
     git(worktree, ["add", "-N", "."], { allowFailure: true });
-    const patch = git(worktree, ["diff", "--no-color", "--no-ext-diff", "--", "."]).stdout;
-    const files = git(worktree, ["diff", "--name-only", "--", "."]).stdout.split("\n").filter(Boolean);
+    const patch = git(worktree, ["diff", "--no-color", "--no-ext-diff", "HEAD", "--", "."]).stdout;
+    const files = git(worktree, ["diff", "--name-only", "HEAD", "--", "."]).stdout.split("\n").filter(Boolean);
     return {
         patch,
         files,
@@ -320,17 +320,34 @@ export function patchFromEdits({ config, worktree, edits, allowedFiles }) {
 }
 
 /**
- * Commit only tracked modifications on the run branch.
+ * Stage only the allowed changes against the pinned base and record the Git tree.
  * @param {string} worktree worktree path
- * @param {string} message commit message
+ * @param {string} baseSha pinned base commit
  * @param {string[]} expectedFiles files the patch was allowed to touch
- * @returns {{sha:string, files:string[]}} commit
+ * @returns {string} staged tree object ID
  */
-export function commitChanges(worktree, message, expectedFiles) {
+export function stageChanges(worktree, baseSha, expectedFiles) {
+    if (git(worktree, ["rev-parse", "HEAD"]).stdout.trim() !== baseSha) {
+        throw new PolicyError("The worktree moved away from the verified base revision.", "STAGED_MISMATCH");
+    }
     git(worktree, ["add", "-u"]);
     const staged = git(worktree, ["diff", "--cached", "--name-only"]).stdout.split("\n").filter(Boolean);
     if (staged.length !== expectedFiles.length || staged.some(file => !expectedFiles.includes(file))) {
         throw new PolicyError(`Staged files differ from validated patch: ${staged.join(", ")}`, "STAGED_MISMATCH");
+    }
+    return git(worktree, ["write-tree"]).stdout.trim();
+}
+
+/**
+ * Commit the exact tree recorded before the independent checks.
+ * @param {string} worktree worktree path
+ * @param {string} message commit message
+ * @param {{baseSha:string, expectedFiles:string[], verifiedTree:string}} proof verification inputs
+ * @returns {{sha:string}} commit
+ */
+export function commitChanges(worktree, message, { baseSha, expectedFiles, verifiedTree }) {
+    if (stageChanges(worktree, baseSha, expectedFiles) !== verifiedTree) {
+        throw new PolicyError("Staged content changed during verification.", "STAGED_MISMATCH");
     }
     const commit = git(worktree, ["-c", "user.name=Jira AI Engineer", "-c", "user.email=jai@localhost", "commit", "-m", message], {
         allowFailure: true
@@ -339,7 +356,7 @@ export function commitChanges(worktree, message, expectedFiles) {
         throw new Error(`Commit failed: ${commit.stderr.slice(-500)}`);
     }
     const sha = git(worktree, ["rev-parse", "HEAD"]).stdout.trim();
-    return { sha, files: staged };
+    return { sha };
 }
 
 /**

@@ -9,19 +9,19 @@
     ],
     "checks": [
       {
-        "criterion": "`foo(function() {} ? a : b);` produces no prefer-arrow-callback report.",
+        "criterion": "AC1",
         "check": "regression"
       },
       {
-        "criterion": "A function expression in the consequent or alternate of a conditional is still reported and can be fixed.",
+        "criterion": "AC2",
         "check": "regression"
       },
       {
-        "criterion": "`--fix-dry-run` never returns output that fails to parse for any conditional test case.",
+        "criterion": "AC3",
         "check": "regression"
       },
       {
-        "criterion": "Existing callbacks passed directly, through logical expressions, or through .bind(this) keep their current behavior.",
+        "criterion": "AC4",
         "check": "regression"
       }
     ]

@@ -1,0 +1,31 @@
+{
+  "plan": {
+    "summary": "Skip comment-only lines containing multiple comments",
+    "files": [
+      "lib/rules/max-lines-per-function.js"
+    ],
+    "steps": [
+      "Group comments by line.",
+      "Count a line when there is code in any gap between comments."
+    ],
+    "checks": [
+      {
+        "criterion": "AC1",
+        "check": "regression"
+      },
+      {
+        "criterion": "AC2",
+        "check": "regression"
+      },
+      {
+        "criterion": "AC3",
+        "check": "adjacent"
+      },
+      {
+        "criterion": "AC4",
+        "check": "adjacent"
+      }
+    ]
+  },
+  "patch": "diff --git a/lib/rules/max-lines-per-function.js b/lib/rules/max-lines-per-function.js\n--- a/lib/rules/max-lines-per-function.js\n+++ b/lib/rules/max-lines-per-function.js\n@@ -46,16 +46,17 @@\n };\n \n /**\n- * Given a list of comment nodes, return a map with numeric keys (source code line numbers) and comment token values.\n+ * Given a list of comment nodes, return a map with numeric keys (source code line numbers) and arrays of comment tokens.\n  * @param {Array} comments An array of comment nodes.\n- * @returns {Map<string, Node>} A map with numeric keys (source code line numbers) and comment token values.\n+ * @returns {Map<number, Node[]>} A map with numeric keys (source code line numbers) and arrays of comment tokens.\n  */\n function getCommentLineNumbers(comments) {\n \tconst map = new Map();\n \n \tcomments.forEach(comment => {\n \t\tfor (let i = comment.loc.start.line; i <= comment.loc.end.line; i++) {\n-\t\t\tmap.set(i, comment);\n+\t\t\tif (!map.has(i)) map.set(i, []);\n+\t\t\tmap.get(i).push(comment);\n \t\t}\n \t});\n \treturn map;\n@@ -114,26 +115,22 @@\n \t\t//--------------------------------------------------------------------------\n \n \t\t/**\n-\t\t * Tells if a comment encompasses the entire line.\n-\t\t * @param {string} line The source line with a trailing comment\n-\t\t * @param {number} lineNumber The one-indexed line number this is on\n-\t\t * @param {ASTNode} comment The comment to remove\n-\t\t * @returns {boolean} If the comment covers the entire line\n-\t\t */\n-\t\tfunction isFullLineComment(line, lineNumber, comment) {\n-\t\t\tconst start = comment.loc.start,\n-\t\t\t\tend = comment.loc.end,\n-\t\t\t\tisFirstTokenOnLine =\n-\t\t\t\t\tstart.line === lineNumber &&\n-\t\t\t\t\t!line.slice(0, start.column).trim(),\n-\t\t\t\tisLastTokenOnLine =\n-\t\t\t\t\tend.line === lineNumber && !line.slice(end.column).trim();\n-\n-\t\t\treturn (\n-\t\t\t\tcomment &&\n-\t\t\t\t(start.line < lineNumber || isFirstTokenOnLine) &&\n-\t\t\t\t(end.line > lineNumber || isLastTokenOnLine)\n-\t\t\t);\n+\t\t * Check the gaps before, between and after comment spans for code.\n+\t\t * @param {string} line Source line\n+\t\t * @param {number} lineNumber One-based line number\n+\t\t * @param {Array} comments Overlapping comments in source order\n+\t\t * @returns {boolean} Whether comments cover all non-whitespace\n+\t\t */\n+\t\tfunction isFullLineComment(line, lineNumber, comments) {\n+\t\t\tlet cursor = 0;\n+\t\t\tfor (const { loc: { start, end } } of comments) {\n+\t\t\t\tconst from = start.line < lineNumber ? 0 : start.column;\n+\t\t\t\tif (line.slice(cursor, from).trim()) {\n+\t\t\t\t\treturn false;\n+\t\t\t\t}\n+\t\t\t\tcursor = end.line > lineNumber ? line.length : end.column;\n+\t\t\t}\n+\t\t\treturn !line.slice(cursor).trim();\n \t\t}\n \n \t\t/**\n"
+}

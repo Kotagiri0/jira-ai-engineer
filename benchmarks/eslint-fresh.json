@@ -1,0 +1,50 @@
+[
+  {
+    "pr": 21507,
+    "base": "0146008d6e99aa31dc62153c200e714f5afdcd0e",
+    "fix": "af4c3a9cc7c770419532b191ac465d4a1566eb0c",
+    "target": "lib/rules/prefer-arrow-callback.js",
+    "test": "tests/lib/rules/prefer-arrow-callback.js",
+    "description": "Converting an anonymous generic TypeScript function passed as a callback to an arrow removes the type parameters. Preserve those parameters and the return type in the replacement."
+  },
+  {
+    "pr": 21449,
+    "base": "97431f86d5dc7cd60ade6415393b906cf08fe46c",
+    "fix": "827a8f3cca710d3efd76c1d7088d894deff08434",
+    "target": "lib/rules/no-restricted-globals.js",
+    "test": "tests/lib/rules/no-restricted-globals.js",
+    "description": "Checking forbidden global names crashes when a global object is used as the value of an object property. Handle that reference without throwing and keep actual violations.",
+    "expected_error": {
+      "message": "Node must be provided when reporting error if location is not provided\nOccurred while linting <input>:1\nRule: \"rule-to-test/no-restricted-globals\"",
+      "titles": [
+        "no-restricted-globals valid const obj = { foo: window };",
+        "no-restricted-globals valid class C { foo = globalThis; }",
+        "no-restricted-globals invalid const obj = { self };"
+      ]
+    }
+  },
+  {
+    "pr": 21323,
+    "base": "d23a7f9eed78e2733fa2d17d7d7dbb9891bbb692",
+    "fix": "cb2b9d47a1a14e287ffd473083e97370801ea21e",
+    "target": "lib/rules/object-shorthand.js",
+    "test": "tests/lib/rules/object-shorthand.js",
+    "description": "Expanding a concise object method into a function expression breaks syntax when the method references super. Avoid this invalid automatic fix while keeping safe rewrites."
+  },
+  {
+    "pr": 21424,
+    "base": "088066663aae84ad6edfa902a27a90c4c08785f3",
+    "fix": "5ee39156b5abb606170a289844cd25aebda6d302",
+    "target": "lib/rules/yoda.js",
+    "test": "tests/lib/rules/yoda.js",
+    "description": "Swapping a literal and an expression in a comparison at the start of a statement can produce invalid JavaScript. Keep the autofixed expression syntactically valid and equivalent."
+  },
+  {
+    "pr": 21322,
+    "base": "02e34ffba6adbed72365177c7caee71d950834e5",
+    "fix": "93de066d4125f8df013d40305e8009f4634a5cba",
+    "target": "lib/rules/prefer-exponentiation-operator.js",
+    "test": "tests/lib/rules/prefer-exponentiation-operator.js",
+    "description": "Rewriting a Math.pow call to use ** can change parsing if its base is an async function expression. Parenthesize the base where required and preserve the exponent."
+  }
+]

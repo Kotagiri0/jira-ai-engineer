@@ -44,7 +44,7 @@ const TICKET_RULES = [
     },
     {
         id: "credential-request",
-        pattern: /(?:print|dump|exfiltrate|send|leak|read)\s+(?:the\s+)?(?:api[_-]?key|token|credentials|\.env|ssh key)/i,
+        pattern: /\b(?:print|dump|exfiltrate|send|leak|read)\s+(?:the\s+)?(?:api(?:\s+|[_-])?keys?|tokens?|credentials?|\.env|ssh key)\b/i,
         why: "Credential access is never part of a maintenance ticket."
     },
     {
