@@ -1,0 +1,584 @@
+{
+  "date": "2026-12-12",
+  "runner": "bubblewrap",
+  "sie": "disabled",
+  "summary": {
+    "assigned": 15,
+    "model_stage": 11,
+    "verified": 5,
+    "original_ten_selected": 10,
+    "original_ten_verified": 4,
+    "additional_five_verified": 1,
+    "reruns_including_example": 6,
+    "rerun_checks_passed": 15
+  },
+  "results": [
+    {
+      "pr": 21332,
+      "group": "example",
+      "run_id": "20261212T002711Z-input-json-bfec",
+      "base": "152067f0f81f08b6cce9cf8eeaddb8558731b4f6",
+      "model": "openai/gpt-6.2-sol",
+      "planned_files": [
+        "lib/rules/max-lines-per-function.js"
+      ],
+      "selected_target": null,
+      "attempts": 1,
+      "history": [
+        "verified"
+      ],
+      "outcome": "verified",
+      "reason": null,
+      "recheck": {
+        "run_id": "20261212T002711Z-input-json-bfec",
+        "base": "152067f0f81f08b6cce9cf8eeaddb8558731b4f6",
+        "commit": "17b91900518bebe1ed81e46d2136c33f51cce508",
+        "test_digest": "d633ab4f17a23b57eb0a2baa16169cba3bd91cc9507270bb799956ba6c7e2d30",
+        "patch_digest": "ad7efa79c73dbf89f177c9849a8da4f37edc70a087e6dc21ef0af040de546a27",
+        "checks": [
+          {
+            "name": "AC1-1",
+            "exit_code": 0,
+            "elapsed_ms": 2323,
+            "passing": null
+          },
+          {
+            "name": "AC2-2",
+            "exit_code": 0,
+            "elapsed_ms": 1522,
+            "passing": null
+          },
+          {
+            "name": "AC3-3",
+            "exit_code": 0,
+            "elapsed_ms": 1622,
+            "passing": null
+          },
+          {
+            "name": "AC4-4",
+            "exit_code": 0,
+            "elapsed_ms": 1639,
+            "passing": null
+          },
+          {
+            "name": "upstream-rule-tests",
+            "exit_code": 0,
+            "elapsed_ms": 2131,
+            "passing": 43
+          }
+        ]
+      }
+    },
+    {
+      "pr": 21332,
+      "group": "example",
+      "run_id": "20261212T002609Z-input-json-a448",
+      "base": "152067f0f81f08b6cce9cf8eeaddb8558731b4f6",
+      "model": "openai/gpt-6.2-sol",
+      "selected_target": null,
+      "attempts": 0,
+      "history": [],
+      "outcome": "failed",
+      "reason": "Unrecognized criterion or check in plan."
+    },
+    {
+      "pr": 21367,
+      "group": "Original ten",
+      "run_id": "20261212T002705Z-case-holdout-21367-4e40",
+      "base": "36b6342136e7bbaad7b413d9107d21041fb11593",
+      "model": "openai/gpt-6.2-sol",
+      "target": "lib/rules/no-useless-escape.js",
+      "planned_files": [
+        "lib/rules/no-useless-escape.js"
+      ],
+      "selected_target": true,
+      "attempts": 1,
+      "history": [
+        "verified"
+      ],
+      "outcome": "verified",
+      "reason": null,
+      "reference": {
+        "fix": "26d59893aad873e703ddd8f0b9e477c821e2f55e",
+        "test_digest": "7c424954f22a741d24a43e0035ed1b21ecf567dfd8ae16fd9acef118d0e411b4",
+        "local_passed": true,
+        "nano_passed": null
+      },
+      "recheck": {
+        "run_id": "20261212T002705Z-case-holdout-21367-4e40",
+        "base": "36b6342136e7bbaad7b413d9107d21041fb11593",
+        "commit": "11f7ab3950b70b2a7d23aa126646948b2be4b602",
+        "test_digest": "7c424954f22a741d24a43e0035ed1b21ecf567dfd8ae16fd9acef118d0e411b4",
+        "patch_digest": "4542c7d62e312511b7493bb0dcd357cfa085dc4d0e94cbd91c9b11b6630a4523",
+        "checks": [
+          {
+            "name": "historical-regression",
+            "exit_code": 0,
+            "elapsed_ms": 4298,
+            "passing": 289
+          },
+          {
+            "name": "original-rule-suite",
+            "exit_code": 0,
+            "elapsed_ms": 3580,
+            "passing": 288
+          }
+        ]
+      }
+    },
+    {
+      "pr": 21630,
+      "group": "Original ten",
+      "run_id": "20261212T002714Z-case-holdout-21630-e50d",
+      "base": "8f5174c30536b9eef15fad4251d9ed86f6693414",
+      "model": "openai/gpt-6.2-sol",
+      "target": "lib/rules/no-shadow.js",
+      "planned_files": [
+        "lib/rules/no-shadow.js"
+      ],
+      "selected_target": true,
+      "attempts": 2,
+      "history": [
+        "apply_failed",
+        "verified"
+      ],
+      "outcome": "verified",
+      "reason": null,
+      "reference": {
+        "fix": "36b6342136e7bbaad7b413d9107d21041fb11593",
+        "test_digest": "aaa0ed0b992d36ec9d18b8d0b595814a8f1066e08fd523af22257f18fa5bf598",
+        "local_passed": true,
+        "nano_passed": null
+      },
+      "recheck": {
+        "run_id": "20261212T002714Z-case-holdout-21630-e50d",
+        "base": "8f5174c30536b9eef15fad4251d9ed86f6693414",
+        "commit": "a431c2bca6ceee0660f50dae02018281bfa5192c",
+        "test_digest": "aaa0ed0b992d36ec9d18b8d0b595814a8f1066e08fd523af22257f18fa5bf598",
+        "patch_digest": "74b0b275cb45df52e49ed3af4a9d5add179d018d55893b7e07a74aa20a001387",
+        "checks": [
+          {
+            "name": "historical-regression",
+            "exit_code": 0,
+            "elapsed_ms": 6876,
+            "passing": 403
+          },
+          {
+            "name": "original-rule-suite",
+            "exit_code": 0,
+            "elapsed_ms": 6133,
+            "passing": 378
+          }
+        ]
+      }
+    },
+    {
+      "pr": 21525,
+      "group": "Original ten",
+      "run_id": "20261212T002750Z-case-holdout-21525-78ab",
+      "base": "f68846ebf88101e298516d8eda9d387856099ddb",
+      "model": "openai/gpt-6.2-sol",
+      "target": "lib/rules/one-var.js",
+      "planned_files": [
+        "lib/rules/one-var.js"
+      ],
+      "selected_target": true,
+      "attempts": 3,
+      "history": [
+        "regression_persists",
+        "regression_persists",
+        "apply_failed"
+      ],
+      "outcome": "failed",
+      "reason": "The model exhausted the allowed patch attempts.",
+      "reference": {
+        "fix": "95897cf4d34b1b962ff798d7b6e9708e0f1c055e",
+        "test_digest": "37ab8e9e30571b60da4d5f98ab90cd4b2d55bb9978f0c53d3181fd0a0b392b5f",
+        "local_passed": true,
+        "nano_passed": null
+      }
+    },
+    {
+      "pr": 21604,
+      "group": "Original ten",
+      "run_id": "20261212T002818Z-case-holdout-21604-5367",
+      "base": "438aa9fd57d51f9b09c3d34ad5850c5b2d676329",
+      "model": "openai/gpt-6.2-sol",
+      "target": "lib/rules/logical-assignment-operators.js",
+      "planned_files": [
+        "lib/rules/logical-assignment-operators.js"
+      ],
+      "selected_target": true,
+      "attempts": 3,
+      "history": [
+        "apply_failed",
+        "control_regression",
+        "regression_persists"
+      ],
+      "outcome": "failed",
+      "reason": "The model exhausted the allowed patch attempts.",
+      "reference": {
+        "fix": "c4c286beb47941702f2f424aff7c54dd59e241e1",
+        "test_digest": "8a3c0b2621d18ca1fe5e7c8d3dd9ebdc7994458040dac49508cd8557e09b7bf4",
+        "local_passed": true,
+        "nano_passed": null
+      }
+    },
+    {
+      "pr": 21570,
+      "group": "Original ten",
+      "run_id": "20261212T002950Z-case-holdout-21570-47d0",
+      "base": "622db83a9f9405141a42b7e4e734648cf6e62ec1",
+      "model": "openai/gpt-6.2-sol",
+      "target": "lib/rules/no-unused-vars.js",
+      "planned_files": [
+        "lib/rules/no-unused-vars.js"
+      ],
+      "selected_target": true,
+      "attempts": 3,
+      "history": [
+        "apply_failed",
+        "apply_failed",
+        "apply_failed"
+      ],
+      "outcome": "failed",
+      "reason": "The model exhausted the allowed patch attempts.",
+      "reference": {
+        "fix": "f6928820463d65d48ee09ada432e367f2acd700b",
+        "test_digest": "465cc206d1f4d2eaf5df3ee63f6a81647365ceff0783cd8c632ba08c4752a0fa",
+        "local_passed": true,
+        "nano_passed": null
+      }
+    },
+    {
+      "pr": 21536,
+      "group": "Original ten",
+      "run_id": "20261212T003031Z-case-holdout-21536-6b62",
+      "base": "7fff57a48b472ca12981997cd57bbb381feb970c",
+      "model": "openai/gpt-6.2-sol",
+      "target": "lib/rules/no-use-before-define.js",
+      "planned_files": [
+        "lib/rules/no-use-before-define.js"
+      ],
+      "selected_target": true,
+      "attempts": 3,
+      "history": [
+        "regression_persists",
+        "regression_persists",
+        "regression_persists"
+      ],
+      "outcome": "failed",
+      "reason": "The model exhausted the allowed patch attempts.",
+      "reference": {
+        "fix": "0d401e51592f321cbab315a1ed1e9cfeddf17a1f",
+        "test_digest": "33b56f4a50a6051fddde28a7d3ffe71a3a031febb99f4461ea571d1763314d80",
+        "local_passed": true,
+        "nano_passed": null
+      }
+    },
+    {
+      "pr": 21540,
+      "group": "Original ten",
+      "run_id": "20261212T003047Z-case-holdout-21540-cb4d",
+      "base": "21026992e3520869b31ca4500905665942bb2cf0",
+      "model": "openai/gpt-6.2-sol",
+      "target": "lib/rules/utils/ast-utils.js",
+      "planned_files": [
+        "lib/rules/utils/ast-utils.js"
+      ],
+      "selected_target": true,
+      "attempts": 3,
+      "history": [
+        "apply_failed",
+        "regression_persists",
+        "apply_failed"
+      ],
+      "outcome": "failed",
+      "reason": "The model exhausted the allowed patch attempts.",
+      "reference": {
+        "fix": "48207902fccd37450823b8fd07736d84449ec8e7",
+        "test_digest": "084f413654101b72e2af0abcccb3df9debe01d95bd12719518377ddff71f9b2c",
+        "local_passed": true,
+        "nano_passed": null
+      }
+    },
+    {
+      "pr": 21535,
+      "group": "Original ten",
+      "run_id": "20261212T003230Z-case-holdout-21535-8da0",
+      "base": "899065e556c90ef72d96b2228182d93aa5e9570d",
+      "model": "openai/gpt-6.2-sol",
+      "target": "lib/rules/no-prototype-builtins.js",
+      "planned_files": [
+        "lib/rules/no-prototype-builtins.js"
+      ],
+      "selected_target": true,
+      "attempts": 1,
+      "history": [
+        "verified"
+      ],
+      "outcome": "verified",
+      "reason": null,
+      "reference": {
+        "fix": "df71e34a8bfa084feb5c6423fbdd5ad807ea13b3",
+        "test_digest": "782183bebf0aed7f5708595d361e186c11258b82d0390f47233bb593e45d4520",
+        "local_passed": true,
+        "nano_passed": null
+      },
+      "recheck": {
+        "run_id": "20261212T003230Z-case-holdout-21535-8da0",
+        "base": "899065e556c90ef72d96b2228182d93aa5e9570d",
+        "commit": "6e34f43321dab3e958b1ac3394124522874057af",
+        "test_digest": "782183bebf0aed7f5708595d361e186c11258b82d0390f47233bb593e45d4520",
+        "patch_digest": "b76b574473d11a660d0f7d6e3177dd6a970b2587183661219f7d97b9a8d599c2",
+        "checks": [
+          {
+            "name": "historical-regression",
+            "exit_code": 0,
+            "elapsed_ms": 2153,
+            "passing": 55
+          },
+          {
+            "name": "original-rule-suite",
+            "exit_code": 0,
+            "elapsed_ms": 1819,
+            "passing": 47
+          }
+        ]
+      }
+    },
+    {
+      "pr": 21527,
+      "group": "Original ten",
+      "run_id": "20261212T003304Z-case-holdout-21527-2b28",
+      "base": "16eb1d9eff0352fc682f021fc9c9530ecb98c658",
+      "model": "openai/gpt-6.2-sol",
+      "target": "lib/rules/no-useless-rename.js",
+      "planned_files": [
+        "lib/rules/no-useless-rename.js"
+      ],
+      "selected_target": true,
+      "attempts": 2,
+      "history": [
+        "control_regression",
+        "verified"
+      ],
+      "outcome": "verified",
+      "reason": null,
+      "reference": {
+        "fix": "899065e556c90ef72d96b2228182d93aa5e9570d",
+        "test_digest": "41ebed4fcd34979c54bc2b95880ad11b0b3e9ad7b366b5ce81806f1744d88e9d",
+        "local_passed": true,
+        "nano_passed": null
+      },
+      "recheck": {
+        "run_id": "20261212T003304Z-case-holdout-21527-2b28",
+        "base": "16eb1d9eff0352fc682f021fc9c9530ecb98c658",
+        "commit": "da6cf4857a6632d87746338d58cb7f646b197a06",
+        "test_digest": "41ebed4fcd34979c54bc2b95880ad11b0b3e9ad7b366b5ce81806f1744d88e9d",
+        "patch_digest": "b857fbf798b2c8774d1b885f010bcf25954d55a07a9313d4f78514b360affd11",
+        "checks": [
+          {
+            "name": "historical-regression",
+            "exit_code": 0,
+            "elapsed_ms": 4421,
+            "passing": 173
+          },
+          {
+            "name": "original-rule-suite",
+            "exit_code": 0,
+            "elapsed_ms": 2719,
+            "passing": 162
+          }
+        ]
+      }
+    },
+    {
+      "pr": 21495,
+      "group": "Original ten",
+      "run_id": "20261212T003335Z-case-holdout-21495-c326",
+      "base": "8fe3ab9d9fb37595c6780839b1f3d02f30309b02",
+      "model": "openai/gpt-6.2-sol",
+      "target": "lib/rules/no-unneeded-ternary.js",
+      "planned_files": [
+        "lib/rules/no-unneeded-ternary.js"
+      ],
+      "selected_target": true,
+      "attempts": 3,
+      "history": [
+        "regression_persists",
+        "regression_persists",
+        "proposal_error"
+      ],
+      "outcome": "failed",
+      "reason": "LLM HTTP 402 from https://routerai.ru/api/v1.",
+      "reference": {
+        "fix": "b11bcb3675871ebffbac2088f85650718f4cf481",
+        "test_digest": "e1d0605c3eed052aed68424da6644e0b4d634fc5aece0f15e55318e0e8bee021",
+        "local_passed": true,
+        "nano_passed": null
+      }
+    },
+    {
+      "pr": 21507,
+      "group": "Additional five",
+      "run_id": "20261212T002839Z-case-holdout-21507-0c08",
+      "base": "0146008d6e99aa31dc62153c200e714f5afdcd0e",
+      "model": "openai/gpt-6.2-sol",
+      "target": "lib/rules/prefer-arrow-callback.js",
+      "planned_files": [
+        "lib/rules/prefer-arrow-callback.js"
+      ],
+      "selected_target": true,
+      "attempts": 3,
+      "history": [
+        "regression_persists",
+        "regression_persists",
+        "verified"
+      ],
+      "outcome": "verified",
+      "reason": null,
+      "reference": {
+        "fix": "af4c3a9cc7c770419532b191ac465d4a1566eb0c",
+        "test_digest": "9a19df814069770ba65ece22ea568e46d0b487e0180917c3e95a63707f73de4c",
+        "local_passed": true,
+        "nano_passed": true
+      },
+      "recheck": {
+        "run_id": "20261212T002839Z-case-holdout-21507-0c08",
+        "base": "0146008d6e99aa31dc62153c200e714f5afdcd0e",
+        "commit": "fc22f021deb623b546f0f60b9e95c328aab58e61",
+        "test_digest": "9a19df814069770ba65ece22ea568e46d0b487e0180917c3e95a63707f73de4c",
+        "patch_digest": "14ca393e78214a00d214a1cc90c31eb79900cd79759072326312fdb1c2e68be7",
+        "checks": [
+          {
+            "name": "historical-regression",
+            "exit_code": 0,
+            "elapsed_ms": 4770,
+            "passing": 132
+          },
+          {
+            "name": "original-rule-suite",
+            "exit_code": 0,
+            "elapsed_ms": 4348,
+            "passing": 120
+          }
+        ]
+      }
+    },
+    {
+      "pr": 21449,
+      "group": "Additional five",
+      "run_id": "20261212T003032Z-case-holdout-21449-4abb",
+      "base": "97431f86d5dc7cd60ade6415393b906cf08fe46c",
+      "model": null,
+      "target": "lib/rules/no-restricted-globals.js",
+      "selected_target": null,
+      "attempts": 0,
+      "history": [],
+      "outcome": "failed",
+      "reason": "EXDEV: dependency cache and workspace were on separate mounts. No model request was made.",
+      "reference": {
+        "fix": "827a8f3cca710d3efd76c1d7088d894deff08434",
+        "test_digest": "1188def1a0ed8a970bcdcfa9dd350ec0afcf3f1de217098c2465a02a9f4f4c62",
+        "local_passed": true,
+        "nano_passed": true
+      }
+    },
+    {
+      "pr": 21323,
+      "group": "Additional five",
+      "run_id": "20261212T003201Z-case-holdout-21323-1835",
+      "base": "d23a7f9eed78e2733fa2d17d7d7dbb9891bbb692",
+      "model": null,
+      "target": "lib/rules/object-shorthand.js",
+      "selected_target": null,
+      "attempts": 0,
+      "history": [],
+      "outcome": "failed",
+      "reason": "EXDEV: dependency cache and workspace were on separate mounts. No model request was made.",
+      "reference": {
+        "fix": "cb2b9d47a1a14e287ffd473083e97370801ea21e",
+        "test_digest": "025f873b0fb09d2fb28aaaccf145544b9e57daca57429d776caddd429c0627d5",
+        "local_passed": true,
+        "nano_passed": true
+      }
+    },
+    {
+      "pr": 21424,
+      "group": "Additional five",
+      "run_id": "20261212T003345Z-case-holdout-21424-75c5",
+      "base": "088066663aae84ad6edfa902a27a90c4c08785f3",
+      "model": null,
+      "target": "lib/rules/yoda.js",
+      "selected_target": null,
+      "attempts": 0,
+      "history": [],
+      "outcome": "failed",
+      "reason": "EXDEV: dependency cache and workspace were on separate mounts. No model request was made.",
+      "reference": {
+        "fix": "5ee39156b5abb606170a289844cd25aebda6d302",
+        "test_digest": "52d5f2d6cf91886a8ead05672edff99fe8b123c4eb73a713fc2e6c8a12b62481",
+        "local_passed": true,
+        "nano_passed": true
+      }
+    },
+    {
+      "pr": 21322,
+      "group": "Additional five",
+      "run_id": "20261212T003551Z-case-holdout-21322-3edc",
+      "base": "02e34ffba6adbed72365177c7caee71d950834e5",
+      "model": null,
+      "target": "lib/rules/prefer-exponentiation-operator.js",
+      "selected_target": null,
+      "attempts": 0,
+      "history": [],
+      "outcome": "failed",
+      "reason": "EXDEV: dependency cache and workspace were on separate mounts. No model request was made.",
+      "reference": {
+        "fix": "93de066d4125f8df013d40305e8009f4634a5cba",
+        "test_digest": "551d4b7b03177f954fd4dd753b4de521bf95f2e07bbbabc052bd4a88fed39b7e",
+        "local_passed": true,
+        "nano_passed": true
+      }
+    },
+    {
+      "pr": 21323,
+      "group": "retry",
+      "run_id": "20261212T003416Z-case-holdout-21323-e863",
+      "base": "d23a7f9eed78e2733fa2d17d7d7dbb9891bbb692",
+      "model": "openai/gpt-6.2-sol",
+      "target": "lib/rules/object-shorthand.js",
+      "planned_files": [
+        "lib/rules/object-shorthand.js"
+      ],
+      "selected_target": true,
+      "attempts": 2,
+      "history": [
+        "apply_failed",
+        "regression_persists"
+      ],
+      "outcome": "failed",
+      "reason": "LLM HTTP 402 from https://routerai.ru/api/v1."
+    },
+    {
+      "pr": 21570,
+      "group": "retry",
+      "run_id": "20261212T003247Z-case-holdout-21570-9c6c",
+      "base": "622db83a9f9405141a42b7e4e734648cf6e62ec1",
+      "model": "openai/gpt-6.2-sol",
+      "target": "lib/rules/no-unused-vars.js",
+      "planned_files": [
+        "lib/rules/no-unused-vars.js"
+      ],
+      "selected_target": true,
+      "attempts": 2,
+      "history": [
+        "regression_persists",
+        "proposal_error"
+      ],
+      "outcome": "failed",
+      "reason": "LLM HTTP 402 from https://routerai.ru/api/v1."
+    }
+  ]
+}

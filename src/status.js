@@ -44,6 +44,11 @@ export async function createServer(config) {
         if (!/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(request.headers.host ?? "")) return json(403,{error:"Invalid host"});
         if (request.method !== "GET") return json(405, { error: "Method not allowed" });
         if (request.url === "/") return send(200, "text/html; charset=utf-8", page);
+        if (request.url === "/nano-review") {
+            const archive = new URL("../docs/nano-review.html",import.meta.url);
+            if (!fs.existsSync(archive)) return json(404,{error:"No offline archive installed"});
+            return send(200,"text/html; charset=utf-8",fs.readFileSync(archive));
+        }
         if (request.url === "/api/runs") return json(200, store.listRuns().map(r=>({
             run_id:r.run_id,key:redact(r.ticket?.key),title:redact(r.ticket?.title),stage:r.stage,mode:r.mode,
             outcome:r.outcome,created_at:r.created_at,...r.summary

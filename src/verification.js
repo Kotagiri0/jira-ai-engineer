@@ -128,13 +128,18 @@ export function evaluate(ticket, scenario, before, after) {
 }
 
 export function readContext(worktree,plan,shortlist,expand=false) {
+    // Share a fixed prompt budget across the selected files. A single long
+    // rule can use the whole budget, including functions near the end.
+    const allowance = Math.floor((expand ? 96000 : 56000) / plan.files.length);
     return plan.files.map(file=>{
         const content = git(worktree,["show","HEAD:"+file]).stdout;
+        if (content.length<=allowance) return {path:file,content,truncated:false,start:1};
         const lines = content.split("\n");
         const line = shortlist.find(c=>c.path===file).line_start;
-        const length = expand ? 600 : 260;
-        if (content.length <= (expand ? 36000 : 16000)) return {path:file,content,truncated:false,start:1};
-        const start = Math.max(0,Math.min(lines.length-length,line-Math.floor(length/3)));
-        return {path:file, content:lines.slice(start,start+length).join("\n").slice(0,40000),truncated:true,start:start+1};
+        const anchor = lines.slice(0,Math.max(0,line-1)).reduce((n,s)=>n+s.length+1,0);
+        const offset = Math.max(0,Math.min(content.length-allowance,anchor-Math.floor(allowance/3)));
+        const start = offset===0 ? 0 : content.lastIndexOf("\n",offset-1)+1;
+        return {path:file, content:content.slice(start,start+allowance),truncated:true,
+            start:content.slice(0,start).split("\n").length};
     });
 }

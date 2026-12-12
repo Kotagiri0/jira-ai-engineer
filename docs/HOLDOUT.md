@@ -8,6 +8,19 @@ The optional live patch run uses the parent commit as its workspace and runs the
 
 The local tests in `tests/repair.test.js` use a local Git repository and deterministic proposals. They confirm that a failing patch is removed before the next attempt and that exhausting the budget leaves the original commit, a clean worktree, and no draft.
 
+## Partial live evaluation on 12 December 2026
+
+Sol selected the affected file for all ten original tasks and verified four patches. The 5/10 goal remains unmet. The earlier run verified three. The model context, retrieval settings and availability of SIE differed, so the change cannot be attributed to one component. The first additional batch verified #21507. Four other jobs stopped on a cross-device rename before planning. The two follow-up runs, JSON example and reference controls are excluded from the benchmark. [Run breakdown](nano-results.json)
+
+The cache now stages a complete dependency tree on the destination volume before an atomic rename. With that fix, all five additional reference patches passed on NanoPi. All fifteen reference patches also passed locally. The control mode runs the regression and original suite on the pinned base, then evaluates the upstream repair separately without asking the model for a patch.
+
+```bash
+SIE_ENABLED=0 node scripts/holdout.mjs --control
+SIE_ENABLED=0 node scripts/holdout.mjs --fresh --control --only 21449,21323,21424,21322
+```
+
+The current runner checkpoints completed rows in `progress.json` and writes the final `results.json` under the printed batch directory in `var/`. A shared 401, 402 or 403 stops dispatch of new tickets. In-flight tickets may finish. Skipped tickets stay in the denominator. Provider errors cause a nonzero exit. An interrupted or filtered run leaves `reached_half` unset (null). Use `--only` for retries and report them separately.
+
 ## Local evaluation on 12 December 2026
 
 All 15 defects reproduced with their respective controls passing. The original search ranked source and documentation together. The updated search ranks editable files by their BM25 score plus half the score of the matching rule documentation. The runner sends up to 30 source candidates to SIE when available. Hybrid selection preserves the first three lexical matches, then fills the remaining slots by SIE rank.

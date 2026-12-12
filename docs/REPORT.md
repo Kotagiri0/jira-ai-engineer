@@ -1,6 +1,21 @@
 # Verification report
 
-## Live verification on NanoPi
+## NanoPi preflight on 12 December 2026
+
+The [offline run archive](nano-review.html) contains 19 runs including failures. The [JSON summary](nano-results.json) records the pinned bases, planned files, attempts, commits and rerun checks. RouterAI supplied GPT-6.2 Sol. The device ran ESLint under Bubblewrap. This batch used lexical retrieval because the SIE endpoint was unavailable.
+
+| Group | Assigned | Reached model | Verified | Remaining |
+| --- | ---: | ---: | ---: | --- |
+| Original ten | 10 | 10 | 4 | Five exhausted attempts and one stopped on HTTP 402 |
+| Additional five | 5 | 1 | 1 | Four stopped during dependency caching |
+| JSON example #21332 | Separate | 2 runs | 1 | Initial plan failed schema validation |
+| Follow-ups #21323 and #21570 | Separate | 2 runs | 0 | Both stopped on HTTP 402 |
+
+The four verified original cases were #21367, #21630, #21535 and #21527. Additional case #21507 passed on its third attempt. A separate rerun on NanoPi checked all six successful commits including the JSON example. All 15 post-change commands exited zero. Before and after testing, each worktree was clean, the commit and parent matched the recorded revisions, and the diff and test digests matched. The drafts stayed local.
+
+After the cache fix, all five additional cases reproduced on NanoPi and passed with upstream fixes. See the [benchmark methodology](HOLDOUT.md) for what counts toward the agent score.
+
+## Live verification on NanoPi on 9 December 2026
 
 On 9 December 2026, revision `1d95a12` ran on NanoPi with `openai/gpt-6.2-sol` through RouterAI and live Superlinked SIE Score. The NanoPi accessed the self-hosted `cross-encoder/ms-marco-MiniLM-L-6-v2` model through a loopback SSH tunnel. The three historical regressions failed as expected before the patch, then passed alongside the adjacent and upstream checks. Each verified run produced a local draft.
 

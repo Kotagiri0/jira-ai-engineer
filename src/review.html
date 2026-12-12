@@ -6,7 +6,7 @@
 header{display:flex;align-items:center;justify-content:space-between;padding:18px 4%;background:#102e36;color:white}
 header b{font-size:19px;letter-spacing:-.6px}header span{font-size:12px;color:#b9e2d7;letter-spacing:.1em}
 #totals{width:92%;margin:22px auto 0;max-width:1450px;display:flex;gap:14px;flex-wrap:wrap}
-#totals:empty{display:none}#totals div{flex:1 1 160px;padding:8px 18px;border-left:3px solid #148064}
+#note{width:92%;max-width:1450px;margin:12px auto 0}#note:empty,#totals:empty{display:none}#totals div{flex:1 1 160px;padding:8px 18px;border-left:3px solid #148064}
 #totals strong{font-size:23px;display:block;font-variant-numeric:tabular-nums}
 main{width:92%;margin:26px auto;max-width:1450px;display:grid;grid-template-columns:minmax(235px,26%) minmax(0,1fr);gap:30px}
 aside,article{min-width:0}aside nav{max-height:77vh;overflow:auto}h1{font-size:clamp(21px,2.1vw,30px);letter-spacing:-.7px;line-height:1.25;margin:12px 0}
@@ -26,7 +26,7 @@ pre span{display:block}.plus{color:#00634c;background:#ddf6e8}.minus{color:#912d
 @media(max-width:740px){main{grid-template-columns:1fr;gap:14px;margin-top:15px}aside nav{max-height:182px}table{font-size:12px}td,th{padding:6px 3px}}
 </style>
 <header><b>Jira AI Engineer</b><span>REVIEW / READ ONLY</span></header>
-<div id="totals"></div>
+<div id="totals"></div><p class="sub" id="note"></p>
 <main><aside><h2>Recent runs</h2><nav></nav></aside><article aria-live="polite">Loading evidence…</article></main>
 <script id="snapshot" type="application/json">null</script>
 <script>
@@ -42,6 +42,7 @@ const snapshot=JSON.parse(document.getElementById("snapshot").textContent);
 if(snapshot){
  document.querySelector("header span").textContent="OFFLINE REVIEW";
  document.querySelector("aside h2").textContent="Recorded runs";
+ document.getElementById("note").textContent=snapshot.note??"";
  for(const [label,value] of snapshot.totals){
   const tile=el(document.getElementById("totals"),"div");
   el(tile,"small",label);el(tile,"strong",value);
@@ -56,9 +57,9 @@ async function show(id){
  const r=await request("/api/runs/"+encodeURIComponent(id));
  if(selected!==id || signature===JSON.stringify(r))return;
  signature=JSON.stringify(r);panel.replaceChildren();
- const h=el(panel,"div",null,"row");el(h,"b",r.ticket.key);badge(h,r.outcome);
+ const h=el(panel,"div",null,"row");el(h,"b",snapshot?.rows.find(row=>row.run_id===id)?.key??r.ticket.key);badge(h,r.outcome);
  el(panel,"h1",r.ticket.title);el(panel,"p",r.ticket.description);
- el(panel,"p",[r.adapter??"scenario","Model "+r.mode,r.llm?.model,"SIE "+r.sie.status,r.sie.status==="ok"?r.strategy:"lexical",r.runner,r.stage,(r.elapsed_ms/1000).toFixed(1)+" s"].filter(Boolean).join("  ·  "),"sub");
+ el(panel,"p",[r.adapter??"scenario","Model "+r.mode,r.llm?.model,"SIE "+r.sie.status,r.candidates.length?(r.sie.status==="ok"?r.strategy:"lexical"):null,r.runner,r.stage,(r.elapsed_ms/1000).toFixed(1)+" s"].filter(Boolean).join("  ·  "),"sub");
  if(r.blocked_reason)el(panel,"p",r.blocked_reason);
  if(r.pr){
  const decision=el(panel,"div",null,"row");
@@ -75,10 +76,16 @@ async function show(id){
  const names=[...new Set(r.checks.map(c=>c.name))];
  function cell(name,phase){const c=r.checks.find(c=>c.name===name&&c.phase===phase);return !c?"—":c.timed_out?"Timed out":(c.exit_code??"Error")+" · "+(c.expected==="fail"&&c.status==="verified"?"expected failure":c.status)}
  table(panel,["Check","Before · exit","After · exit"],names.map(n=>[n,cell(n,"before"),cell(n,"after")]))}
+ if(r.recheck){
+ el(panel,"h2","Independent rerun on NanoPi");
+ el(panel,"p","Commit "+r.recheck.commit,"sub");
+ table(panel,["Check","Exit","Tests passed","Duration"],r.recheck.checks.map(c=>[c.name,c.exit_code,c.passing,(c.elapsed_ms/1000).toFixed(2)+" s"]));
+ const d=section("SHA-256 digests");el(d,"pre","Patch  "+r.recheck.patch_digest+"\nTests  "+r.recheck.test_digest);
+ }
  if(r.diff){const d=section("Verified diff",true),code=el(d,"pre");for(const line of r.diff.split("\n"))el(code,"span",line||" ",line[0]==="+"?"plus":line[0]==="-"?"minus":"")}
  if(r.draft)el(section("Draft pull request"),"pre",r.draft);
  if(r.history?.length){const d=section("Patch attempts · "+r.history.length,r.history.length>1);
- table(d,["Attempt","Files","Result","Details"],r.history.map(h=>[h.attempt,h.files.join(", "),h.category,h.reused?"Reused attempt "+h.reused:h.first_failed]))}
+ table(d,["Attempt","Files","Result","Details"],r.history.map(h=>[h.attempt,h.files?.join(", "),h.category,h.reused?"Reused attempt "+h.reused:h.first_failed]))}
  if(r.candidates.length){const d=section("Search and plan · "+r.candidates.length+" candidates");el(d,"p",r.sie.reason??[r.sie.model,r.sie.durationMs!=null?r.sie.durationMs+" ms":""].filter(Boolean).join(" · "),"sub");
  table(d,["File","BM25","SIE","Plan"],r.candidates.map(c=>[c.path,c.lexical_rank,c.sie_rank,r.planned_files?.includes(c.path)?"Selected":""]))}
  for(const a of r.evidence){const event=r.history?.find(h=>"attempt-"+h.attempt===a.name);const d=section(a.name+" · "+(event?.category??"test output"));
@@ -90,7 +97,7 @@ async function refresh(){try{
  const key=selected+JSON.stringify(rows);
  if(key!==listSignature){listSignature=key;const pos=nav.scrollTop;nav.replaceChildren();
  for(const r of rows){const b=el(nav,"button");b.setAttribute("aria-current",String(selected===r.run_id));
- const top=el(b,"div",null,"row");el(top,"b",r.key);badge(top,r.outcome);
+ const top=el(b,"div",null,"row");el(top,"b",r.key);badge(top,r.issue??r.outcome).className="tag "+r.outcome;
  el(b,"small",r.title);el(b,"small",[r.adapter,r.mode,r.sie,r.elapsed_ms?(r.elapsed_ms/1000).toFixed(1)+" s":r.stage].filter(Boolean).join(" · "));
  b.onclick=()=>{location.hash=r.run_id}}nav.scrollTop=pos}
  await show(selected)

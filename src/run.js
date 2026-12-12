@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { loadTicketFixture, ticketSummary, validateTicket } from "./jira/ticket.js";
 import { buildPatchMessages, buildPlanMessages, buildPrBody } from "./llm/prompts.js";
-import { createLlmProvider } from "./llm/provider.js";
+import { createLlmProvider, LlmError } from "./llm/provider.js";
 import { assertTicketAllowed, PolicyError, validateCheckCommand, validatePatch } from "./policy/guard.js";
 import { rerankCandidates, SieClient } from "./sie/client.js";
 import { RunStore } from "./state/store.js";
@@ -163,6 +163,9 @@ export async function runTicket(config,id,source) {
         };
         run = store.updateRun(runId,{llm:{provider:provider.provider,model:provider.model}});
         let plan = await makePlan(null);
+        // Only after file selection, show the observed symptom. Never send
+        // the independent harness, the upstream patch or the expected paths.
+        const reproduction = before.filter(c=>c.expected==="fail").map(c=>repairCheckOutput(c.stdout)).join("\n").slice(0,2400);
         let files = readContext(worktree,plan,shortlist);
         const seen = new Map();
         let replanned = false;
@@ -185,7 +188,7 @@ export async function runTicket(config,id,source) {
             let expectedFiles;
             try {
                 const proposal = await provider.proposePatch({
-                    ...buildPatchMessages({ ticket:modelTicket, plan, files, failure, maxBytes: policy.maxPatchBytes, exactEdits }),
+                    ...buildPatchMessages({ ticket:modelTicket, plan, files, failure, reproduction, maxBytes: policy.maxPatchBytes, exactEdits }),
                     failure,
                     exactEdits
                 });
@@ -268,6 +271,9 @@ export async function runTicket(config,id,source) {
         }
         return stop("failed", "The model exhausted the allowed patch attempts.");
     } catch (error) {
+        if (error instanceof LlmError) {
+            store.updateRun(runId,{provider_failure:{kind:error.kind,status:error.status}});
+        }
         const blocked = error instanceof PolicyError;
         if (blocked) {
             store.event(runId, { stage: run.stage, actor: "policy", outcome: "blocked", summary: error.message,

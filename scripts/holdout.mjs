@@ -1,3 +1,4 @@
+import { runBatch } from "../src/batch.js";
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -10,7 +11,7 @@ import { atomicWriteJson, readJson } from "../src/util/fsx.js";
 import { createWorktree, ensureMirror, git, removeWorktree } from "../src/workspace/manager.js";
 
 const { values } = parseArgs({
-    options: { fresh:{type:"boolean"}, control:{type:"boolean"}, "baseline-only":{type:"boolean"}, verify: { type: "boolean" }, concurrency: { type: "string", default: "3" } }
+    options: { only:{type:"string"}, fresh:{type:"boolean"}, control:{type:"boolean"}, "baseline-only":{type:"boolean"}, verify: { type: "boolean" }, concurrency: { type: "string", default: "3" } }
 });
 const concurrency = Number(values.concurrency);
 if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 4) {
@@ -23,7 +24,10 @@ const runChecks = values.verify || config.baselineOnly;
 if (values.verify && config.llm.mode !== "live") {
     throw new Error("--verify requires LLM_MODE=live.");
 }
-const tickets = JSON.parse(fs.readFileSync(path.join(config.root, values.fresh ? "benchmarks/eslint-fresh.json" : "benchmarks/eslint-holdout.json"), "utf8"));
+const dataset = JSON.parse(fs.readFileSync(path.join(config.root, values.fresh ? "benchmarks/eslint-fresh.json" : "benchmarks/eslint-holdout.json"), "utf8"));
+const subset = values.only?.split(",");
+const tickets = subset ? dataset.filter(t=>subset.includes(String(t.pr))) : dataset;
+if (!tickets.length || (subset && subset.length!==tickets.length)) throw new Error("Use unique PR numbers from the selected dataset.");
 fs.mkdirSync(config.varRoot, { recursive: true });
 const batch = fs.mkdtempSync(path.join(config.varRoot, "holdout-"));
 const batchName = path.basename(batch);
@@ -52,7 +56,7 @@ function installScenario(ticket, id) {
     const directory = path.join(batch, "scenarios", id);
     fs.mkdirSync(directory, { recursive: true });
     const write = (filename, value) => fs.writeFileSync(path.join(directory, filename), value);
-    const example = tickets.indexOf(ticket) + 1;
+    const example = dataset.indexOf(ticket) + 1;
     write("ticket.json", JSON.stringify({
         key: `HOLDOUT-${example}`, title: "ESLint behavior regression",
         description: ticket.description, acceptance_criteria: [ticket.description], project: "ESLint",
@@ -141,7 +145,7 @@ async function measure(ticket) {
         const run = await runScenario(benchConfig, id);
         const baseline = readJson(path.join(run.paths.checks, "baseline.json"), []);
         const verification = {
-            run_id: run.run_id, outcome: run.outcome, attempts: run.attempts, sie_status: run.sie.status,
+            run_id: run.run_id, provider_failure:run.provider_failure, outcome: run.outcome, attempts: run.attempts, sie_status: run.sie.status,
             elapsed_ms: run.elapsed_ms, draft: run.pr?.state ?? null, reason: run.blocked_reason,
             context_hit:run.candidates.some(c=>c.path===ticket.target),
             plan_hit:run.planned_files?.includes(ticket.target) ?? null,
@@ -183,37 +187,27 @@ function mrr(results, field) {
 }
 
 console.error("Evidence: " + batchName);
-let next = 0;
-const results = new Array(tickets.length);
-const workers = Array.from({ length: Math.min(concurrency, tickets.length) }, async () => {
-    while (next < tickets.length) {
-        const index = next++;
-        const ticket = tickets[index];
-        try {
-            results[index] = await measure(ticket);
-            const row = results[index];
-            console.error(`#${ticket.pr} lexical=${row.lexical_rank ?? "-"} SIE=${row.sie_rank ?? "-"} verify=${row.verification?.outcome ?? "skipped"}`);
-        } catch (error) {
-            results[index] = { pr: ticket.pr, base: ticket.base, target: ticket.target, error: error.message };
-            console.error(`#${ticket.pr}: ${error.message}`);
-        }
-        atomicWriteJson(path.join(batch,"progress.json"),results.filter(Boolean));
-    }
+const {results,halt} = await runBatch(tickets,concurrency,measure,(row,progress)=>{
+    console.error(`#${row.pr} lexical=${row.lexical_rank ?? "-"} SIE=${row.sie_rank ?? "-"} verify=${row.verification?.outcome ?? "skipped"} ${row.error ?? ""}`);
+    atomicWriteJson(path.join(batch,"progress.json"),progress);
 });
-await Promise.all(workers);
+const providerErrors = results.filter(row=>row.verification?.provider_failure).length;
+const incomplete = providerErrors > 0 || results.some(row=>row.skipped || row.error || (runChecks && !row.verification?.baseline_reproduced));
+if (incomplete) process.exitCode = 1;
 const measured = results.filter(row => row.lexical_rank !== undefined);
 const reranked = measured.filter(row => row.sie_status === "ok");
 const verified = results.filter(row => row.verification?.outcome === "verified");
 const summary = {
     runner:config.checks.runner, model:values.verify ? config.llm.model : null,
-    dataset:values.fresh ? "fresh" : "holdout", strategy:config.strategy, baseline_only:config.baselineOnly,
+    dataset:values.fresh ? "fresh" : "holdout", subset:subset ?? null, strategy:config.strategy, baseline_only:config.baselineOnly,
     context_hit_at_12:Object.fromEntries(["lexical","sie","hybrid"].map(strategy=>{
         const paired=strategy==="lexical"?measured:reranked;
         return [strategy, {hits:paired.filter(row=>row.context_ranks[strategy]!=null).length,n:paired.length}];
     })),
     paired_lexical_hit_at_5:hitAt5(reranked,"lexical_rank"),
     selected_in_plan:results.filter(row=>row.verification?.plan_hit).length,
-    benchmark_size: tickets.length,
+    benchmark_size: tickets.length, provider_errors:providerErrors, halted_by:halt,
+    skipped:results.filter(row=>row.skipped).length,
     raw_hit_at_5:hitAt5(measured,"raw_rank"),
     lexical_cases: measured.length, lexical_hit_at_5: hitAt5(measured, "lexical_rank"), lexical_mrr: mrr(measured, "lexical_rank"),
     sie_cases: reranked.length, sie_hit_at_5: hitAt5(reranked, "sie_rank"), sie_mrr: mrr(reranked, "sie_rank"),
@@ -222,9 +216,9 @@ const summary = {
     patches_verified: verified.length,
     reference_controls_passed:values.control ? results.filter(row=>row.control?.passed).length : null,
     verified_fraction:values.verify ? verified.length/tickets.length : null,
-    reached_half:values.verify ? verified.length*2>=tickets.length : null
+    reached_half:values.verify && !incomplete && !subset ? verified.length*2>=tickets.length : null
 };
 atomicWriteJson(path.join(batch,"results.json"),{summary,results});
 if (values.control && summary.reference_controls_passed!==tickets.length) process.exitCode = 1;
 console.log(JSON.stringify({ summary, results }, null, 2));
-if (results.some(row => row.error) || (runChecks && summary.baselines_reproduced !== tickets.length) || (config.sie.enabled && config.strategy!=="lexical" && reranked.length !== tickets.length)) process.exitCode = 1;
+if (config.sie.enabled && config.strategy!=="lexical" && reranked.length !== tickets.length) process.exitCode = 1;

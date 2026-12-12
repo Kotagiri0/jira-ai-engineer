@@ -11,6 +11,8 @@ Superlinked has permission to republish this project as an example.
 
 On 9 December, the NanoPi live run at revision `1d95a12` verified three ESLint fixes on the first attempt using GPT-6.2 Sol and live Superlinked SIE Score. The destructive ticket was blocked before checkout. The recorded demo shows fixture replay with live SIE. [Run results](docs/REPORT.md) · [Machine-readable evidence](docs/evidence.json)
 
+On 12 December, GPT-6.2 Sol verified 4 of the original 10 benchmark tasks and 1 of 5 additional assignments on NanoPi with SIE disabled. Four tasks stopped at dependency setup. RouterAI returned HTTP 402 on another. The separate JSON example also passed. All six successful patches passed a second check on the device. [Offline review](docs/nano-review.html) · [Per-run results](docs/nano-results.json) · [Limitations](docs/HOLDOUT.md)
+
 ## Run locally
 
 Requires Node.js 22.13+ or 24, npm, Git, and network access for the first checkout and upstream dependency installation.
@@ -23,7 +25,7 @@ npm run demo
 npm run status
 ```
 
-Open `http://127.0.0.1:7317` for the local read-only run history. Evidence is under `var/runs/<run-id>/`. The project writes a local draft for review. Jira test input and GitHub draft output are local in the demo.
+Open `http://127.0.0.1:7317` for the local read-only run history. The recorded NanoPi runs are at `/nano-review` or in `docs/nano-review.html`, which also opens offline. Evidence is under `var/runs/<run-id>/`. The project writes a local draft for review. Jira test input and GitHub draft output are local in the demo.
 
 ### Review a new ticket
 
@@ -57,7 +59,7 @@ export LLM_PATCH_FORMAT=edits
 node bin/jai.js run --ticket-file examples/comments.json --profile comments --require-sie
 ```
 
-Configure `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` and the SIE endpoint before the live run. Live checks run inside Docker with read-only mounts and no network. The Docker daemon must see the workspace and dependency cache at their host paths. Fixture runs default to native checks.
+Configure `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` and the SIE endpoint before the live run. By default, live checks run inside Docker with read-only mounts and no network. The Docker daemon must see the workspace and dependency cache at their host paths. Fixture runs default to native checks.
 Set `LLM_RESPONSE_FORMAT=json_schema` when the endpoint supports schema-constrained responses. The default uses JSON object mode.
 Set `LLM_PATCH_FORMAT=edits` to let the model propose exact replacements. The runner builds and validates a Git diff from those edits.
 
@@ -75,11 +77,23 @@ To decline, use `node bin/jai.js reject --run "$RUN_ID"`. To approve, explicitly
 GITHUB_MODE=fork node bin/jai.js publish --run "$RUN_ID" --approve "$APPROVAL_ID"
 ```
 
+### Isolated NanoPi checks
+
+The SSH helper assumes the configured `nano` host, the existing Alpine installation with Bubblewrap, the unprivileged `jai` account and its preflight and dependency cache directories. Each invocation stages a separate workspace. It leaves the active release and scheduler unchanged. The following commands run without a model key.
+
+```bash
+sh scripts/nano-check.sh fixture
+sh scripts/nano-check.sh control
+sh scripts/nano-check.sh control-fresh 21449,21323,21424,21322
+```
+
+The `live`, `holdout` and `fresh` modes use the device's paid RouterAI account. The last two accept the same optional comma-separated PR filter. Set `SIE_ENABLED=1` to require a successful SIE smoke test before model calls. The default SSH check uses lexical retrieval. Bubblewrap runs produce local drafts only. The publication gate requires Docker and successful SIE retrieval.
+
 ### CI and NanoPi deployment
 
 GitHub Actions runs unit tests and all four fixture scenarios on pushes to `main` and pull requests. The NanoPi deploy command pulls `main` and runs the same acceptance scenarios with GPT‑6.2 Sol via RouterAI. It updates the `current` release only after verification passes. Each attempted release keeps its own log and run artifacts.
 
-The current live runner requires a working Docker engine and the preloaded Node image above. A chroot alone is insufficient. Run these commands inside an ARM64 Linux environment with Node.js 22.13+ or 24, npm, Git, CA certificates, and `flock`. An Alpine environment on FriendlyWrt can provide these dependencies.
+The standard Docker deployment requires a working Docker engine and the preloaded Node image above. A chroot alone is insufficient. Run these commands inside an ARM64 Linux environment with Node.js 22.13+ or 24, npm, Git, CA certificates, and `flock`. An Alpine environment on FriendlyWrt can provide these dependencies.
 
 ```bash
 git clone --branch main --single-branch https://github.com/Kotagiri0/jira-ai-engineer.git "$HOME/jai-deploy"

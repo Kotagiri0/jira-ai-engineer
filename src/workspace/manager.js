@@ -132,6 +132,25 @@ export function createWorktree(input) {
     return { worktree: destination, baseSha, branch, statusClean: true };
 }
 
+// When the worktree and cache are distinct mounts, publish a complete copy
+// via a rename within the cache. Preserve relative npm binary links.
+export function cacheModules(source, destination) {
+    try {
+        fs.renameSync(source,destination);
+        return;
+    } catch (error) {
+        if (error.code !== "EXDEV") throw error;
+    }
+    const temp = fs.mkdtempSync(path.join(path.dirname(destination),".install-"));
+    try {
+        const staged = path.join(temp,"node_modules");
+        fs.cpSync(source,staged,{recursive:true,verbatimSymlinks:true});
+        fs.renameSync(staged,destination);
+    } finally {
+        fs.rmSync(temp,{recursive:true,force:true});
+    }
+}
+
 /**
  * Ensure runtime + dev node_modules are available for the upstream revision.
  * The install is cached by package.json hash and linked into the worktree.
@@ -164,7 +183,7 @@ export function ensureDependencies(config, worktree) {
         if (!fs.existsSync(targetModules)) {
             throw new Error("Dependency install completed without node_modules.");
         }
-        fs.renameSync(targetModules, cachedModules);
+        cacheModules(targetModules, cachedModules);
     }
     if (fs.existsSync(targetModules) || fs.lstatSync(targetModules, { throwIfNoEntry: false })) {
         fs.rmSync(targetModules, { recursive: true, force: true });

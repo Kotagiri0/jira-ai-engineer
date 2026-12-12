@@ -1,13 +1,9 @@
 # Jira AI Engineer · 12 December 2026
 
-The public base is `9928f5a`. The current development work is local. No GitHub writes or NanoPi configuration changes were requested for this run.
+Development is local on top of public revision `9928f5a`. The active NanoPi release and scheduler are unchanged. All new drafts are local.
 
-- The first local pass verified four fixture repairs and blocked OPS-9001. All 25 tests passed. The 15 historical baselines reproduced with SIE disabled.
-- The next live evaluation is blocked. SSH to NanoPi and the secondary PC timed out. The Serverless Score smoke test returned HTTP 401 without a key. This checkout has no live model credentials or Docker engine.
-- Next check: use the exact retrieval artifact seen by the planner, validate both sides of the historical tests independently, and rehearse a clean checkout.
-
-## NanoPi connection restored
-
-- SSH reached FriendlyWrt. The live release remains at 9928f5a. The development copy uses a separate preflight directory, Node 24.22.3 and unprivileged Bubblewrap with read-only mounts and a private network namespace for each check.
-- A fixture smoke test passed on the device. The initial live plan for #21332 was rejected at validation. After restricting the plan schema to the ticket's criterion IDs, check types and retrieved paths, Sol generated a patch in one attempt. All five post-change checks passed.
-- The model receives no upstream fix. Both local control batches confirmed red-to-green behavior on all 15 upstream fixes. The two live batches use the planner's actual retrieval artifacts and checkpoint each result. SIE is disabled in this run.
+- SSH to NanoPi works. The isolated preflight uses Node 24.22.3, the Alpine jai account and Bubblewrap. The latest fixture and targeted #21449 control both passed through the SSH helper.
+- GPT-6.2 Sol selected the target file on 10/10 original tasks. Four patches passed. The second set produced one verified patch before four dependency cache errors. All five additional reference controls passed on the device after the cache fix.
+- Six verified commits including the separate JSON example passed 15/15 repeated checks. The [offline archive](docs/nano-review.html) includes both failed and successful attempts. See [results](docs/nano-results.json) and [methodology](docs/HOLDOUT.md).
+- RouterAI returned HTTP 402. The SIE tunnel was unavailable, so the new results cover lexical retrieval. The earlier live SIE evidence is preserved separately in the [report](docs/REPORT.md).
+- After restoring provider access, check SIE with `sh scripts/nano-check.sh sie-smoke`, then run the missing additional tasks with `SIE_ENABLED=1 sh scripts/nano-check.sh fresh 21449,21323,21424,21322`. Retest #21495 separately. A new complete ten-case batch is needed to evaluate the 50% target under consistent settings.

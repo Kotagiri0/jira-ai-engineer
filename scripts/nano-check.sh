@@ -5,9 +5,13 @@ set -eu
 cd "$(dirname "$0")/.."
 mode=${1:-fixture}
 case "$mode" in
-    fixture|live|holdout|fresh|sie-smoke) ;;
-    *) echo "Usage: sh scripts/nano-check.sh [fixture|live|holdout|fresh|sie-smoke]" >&2; exit 2 ;;
+    fixture|live|holdout|fresh|control|control-fresh|sie-smoke) ;;
+    *) echo "Usage: sh scripts/nano-check.sh [fixture|live|holdout|fresh|control|control-fresh|sie-smoke]" >&2; exit 2 ;;
 esac
+only=${2:-}
+case "$only" in *[!0-9,]*) echo "Expected comma-separated PR numbers" >&2; exit 2 ;; esac
+if [ "$#" -gt 2 ]; then exit 2; fi
+case "$mode" in fixture|live|sie-smoke) test -z "$only" || exit 2 ;; esac
 sie=${SIE_ENABLED:-0}
 case "$sie" in 0|1) ;; *) echo 'SIE_ENABLED must be 0 or 1' >&2; exit 2 ;; esac
 
@@ -35,17 +39,21 @@ remote() { ssh -o BatchMode=yes -o ConnectTimeout=10 nano "$sandbox $1"; }
 folder=$(remote "-c 'mktemp -d review.XXXXXX'")
 case "$folder" in review.[a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9]) ;; *) exit 1 ;; esac
 echo "Preflight directory: $folder" >&2
-COPYFILE_DISABLE=1 tar -czf - bin config/default.json package.json profiles examples fixtures scenarios tests benchmarks src scripts/holdout.mjs scripts/holdout-regression.cjs |
+COPYFILE_DISABLE=1 tar -czf - bin config/default.json package.json profiles examples fixtures scenarios tests benchmarks src scripts/holdout.mjs scripts/holdout-regression.cjs scripts/review-archive.mjs |
     remote "-c 'cd $folder && tar xzf -'"
-remote "-s -- $folder $mode $sie" <<'RUN'
+remote "-s -- $folder $mode $sie $only" <<'RUN'
 set -eu
 cd "$1"
 ln -s "$HOME/.local/share/jira-ai-engineer/cache/work" .work
 ln -s "$HOME/.local/share/jira-ai-engineer/cache/npm" .npm-cache
 export JAI_RUNNER=bubblewrap GITHUB_MODE=local SIE_ENABLED=$3
-if [ "$2" = fixture ]; then
+mode=$2
+only=${4:-}
+if [ "$mode" = fixture ]; then
     export LLM_MODE=fixture SIE_ENABLED=0
-    node bin/jai.js run --ticket-file examples/comments.json --profile comments --replay comments
+    node bin/jai.js run --ticket-file examples/comments.json --profile comments --replay comments >fixture.json
+    cat fixture.json
+    node -e 'if(require("./fixture.json").outcome!=="verified") process.exit(1)'
     exit
 fi
 if [ "$3" = 1 ] || [ "$2" = sie-smoke ]; then
@@ -60,13 +68,19 @@ if [ "$3" = 1 ] || [ "$2" = sie-smoke ]; then
     node bin/jai.js sie:smoke >&2
     if [ "$2" = sie-smoke ]; then exit; fi
 fi
+set --
+if [ -n "$only" ]; then set -- --only "$only"; fi
+case "$mode" in fresh|control-fresh) set -- --fresh "$@" ;; esac
+case "$mode" in control|control-fresh)
+    export LLM_MODE=fixture
+    exec node scripts/holdout.mjs --control --concurrency 1 "$@" ;;
+esac
 LLM_API_KEY=$(cat "$HOME/.config/jira-ai-engineer/routerai.key")
 test -n "$LLM_API_KEY"
 export LLM_API_KEY LLM_MODE=live LLM_BASE_URL=https://routerai.ru/api/v1 LLM_MODEL=openai/gpt-6.2-sol
 export LLM_RESPONSE_FORMAT=json_schema LLM_PATCH_FORMAT=edits LLM_TIMEOUT_MS=180000
-case "$2" in
+case "$mode" in
   live) node bin/jai.js run --ticket-file examples/comments.json --profile comments ;;
-  holdout) node scripts/holdout.mjs --verify --concurrency 2 ;;
-  fresh) node scripts/holdout.mjs --verify --fresh --concurrency 1 ;;
+  holdout|fresh) node scripts/holdout.mjs --verify --concurrency 1 "$@" ;;
 esac
 RUN
