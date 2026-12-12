@@ -3,10 +3,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { githubRepository, loadConfig } from "../src/config.js";
 import { scanTicket } from "../src/policy/guard.js";
 import { runScenario } from "../src/run.js";
-import { ensureMirror, git } from "../src/workspace/manager.js";
+import { createWorktree, ensureDependencies, ensureMirror, git } from "../src/workspace/manager.js";
 
 test("source selection accepts GitHub names and rejects credentials, arbitrary hosts and paths", () => {
     assert.equal(githubRepository(" dev-team/rules.js "), "dev-team/rules.js");
@@ -83,8 +84,78 @@ test("a worker checks out and verifies the selected source in its own mirror", a
     assert.equal(run.outcome, "verified", run.blocked_reason);
     assert.equal(run.source_repository, "team/project");
     assert.equal(run.base_sha, base);
+    assert.equal(git(config.repo.mirror_path, ["rev-parse", "--is-shallow-repository"]).stdout.trim(), "true");
+    assert.equal(git(config.repo.mirror_path, ["rev-parse", `refs/jai/pins/${base}`]).stdout.trim(), base);
     assert.equal(git(run.paths.workspace, ["config", "--get", "remote.origin.url"]).stdout.trim(), "https://github.com/team/project.git");
     assert.match(fs.readFileSync(path.join(run.paths.run_dir, run.pr.body), "utf8"), /team\/project/);
     git(config.repo.mirror_path, ["remote", "set-url", "origin", "https://github.com/other/project.git"]);
     assert.throws(() => ensureMirror(config, base), /does not match/);
+});
+
+test("a partial mirror retries an interrupted blob download and checks out the pin offline", t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "jai-promisor-"));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const origin = path.join(root, "origin");
+    const mirror = path.join(root, "mirror");
+    const url = pathToFileURL(origin).href;
+    git(root, ["init", "--quiet", origin]);
+    git(origin, ["config", "uploadpack.allowFilter", "true"]);
+    git(origin, ["config", "uploadpack.allowAnySHA1InWant", "true"]);
+    fs.writeFileSync(path.join(origin, ".c8rc"), "{}\n");
+    fs.writeFileSync(path.join(origin, "answer.js"), "export default 42;\n");
+    git(origin, ["add", "."]);
+    git(origin, ["-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-m", "Pinned"]);
+    const baseSha = git(origin, ["rev-parse", "HEAD"]).stdout.trim();
+    git(root, ["clone", "--no-checkout", "--filter=blob:none", url, mirror]);
+    const missing = () => git(mirror, ["rev-list", "--objects", "--missing=print", "--no-object-names", `${baseSha}^{tree}`])
+        .stdout.split("\n").filter(line => line.startsWith("?"));
+    assert.equal(missing().length, 2);
+
+    // Fail the first fetch through real Git, then delegate to the local repository.
+    const upload = path.join(root, "upload");
+    fs.writeFileSync(upload, `#!/bin/sh
+if [ ! -f "$0.tried" ]; then
+    touch "$0.tried"
+    echo "fatal: Recv failure: Connection reset by peer" >&2
+    exit 128
+fi
+exec git-upload-pack "$@"
+`, { mode: 0o755 });
+    git(mirror, ["config", "remote.origin.uploadpack", upload]);
+    const config = { root, repo: { upstream_url: url, mirror_path: mirror } };
+    ensureMirror(config, baseSha);
+    assert.ok(fs.existsSync(upload + ".tried"));
+    assert.deepEqual(missing(), []);
+    fs.renameSync(origin, origin + ".offline");
+    const destination = path.join(root, "checkout");
+    const work = createWorktree({ config, baseSha, destination, branch: "jai/replay" });
+    assert.ok(work.statusClean);
+    assert.equal(fs.readFileSync(path.join(destination, ".c8rc"), "utf8"), "{}\n");
+});
+
+test("Docker workers reuse dependencies on the workspace volume after EXDEV", t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "jai-cache-"));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const config = { root, npmCache: path.join(root, "npm"), workspace: { root: path.join(root, "volume") } };
+    const workspace = id => {
+        const dir = path.join(config.workspace.root, id, "repo");
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, "package.json"), '{"private":true}');
+        return dir;
+    };
+    const first = workspace("first");
+    const second = workspace("second");
+    fs.mkdirSync(path.join(first, "node_modules"));
+    const rename = fs.renameSync;
+    const moves = t.mock.method(fs, "renameSync", (from, to) => {
+        if (to.startsWith(path.join(root, ".work"))) throw Object.assign(new Error("Cross-device link"), { code: "EXDEV" });
+        return rename(from, to);
+    });
+    const installed = ensureDependencies(config, first);
+    assert.equal(installed.mode, "installed");
+    const cache = path.join(config.workspace.root, ".deps", installed.cacheKey, "node_modules");
+    assert.equal(fs.readlinkSync(path.join(first, "node_modules")), cache);
+    assert.equal(ensureDependencies(config, second).mode, "cached");
+    assert.equal(fs.readlinkSync(path.join(second, "node_modules")), cache);
+    assert.equal(moves.mock.callCount(), 2);
 });

@@ -56,6 +56,12 @@ If the host key check expires after five minutes, select **Change server or rech
 - Keep the Docker volume across restarts. After pairing, remove the `JAI_PAIRING_CODE` line from the Compose file and run the same Compose command again.
 - **Revoke worker access** invalidates the credential. Use it when retiring a node. Stop its local process or Compose service as well.
 
+## Recover a failed checkout
+
+The worker downloads the pinned Git snapshot before creating a worktree. It retries interrupted transfers up to three times in total. Older partial clones fetch missing files in a batch. If the run still fails, check GitHub access from the worker and confirm the scenario commit exists in the selected source repository. Use **Tickets → Details → Retry demo** to try again. Review the pull request checkbox before starting.
+
+Docker workers keep their dependency cache in the workspace volume when moving it into the image would cross filesystems. Keep the existing volume when updating a worker. Deploying a new dashboard updates the files sent to new SSH installs. Existing containers need the updated worker code as well.
+
 ## Dashboard service settings
 
 The root Dockerfile runs the panel. Use a single replica, a persistent volume mounted at `/data`, and the health check path `/health`. Configure `PORT` and `JAI_PORT` to the same port, `JAI_HOST=0.0.0.0`, `JAI_RUNTIME_ROOT=/data`, and `JAI_PANEL_URL` to the exact public HTTPS origin. Set separate random `JAI_ADMIN_TOKEN` and `JAI_VAULT_KEY` values. Keep the vault key stable and back it up separately from the volume.

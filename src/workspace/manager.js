@@ -42,13 +42,14 @@ export function runProcess(cmd, args, options) {
  * Run git and fail on a non-zero exit code unless allowFailure is set.
  * @param {string} cwd working directory
  * @param {string[]} args git arguments
- * @param {{timeoutMs?:number, allowFailure?:boolean, env?:NodeJS.ProcessEnv}} [options] options
+ * @param {{timeoutMs?:number, allowFailure?:boolean, env?:NodeJS.ProcessEnv, input?:string}} [options] options
  * @returns {CommandResult} result
  */
 export function git(cwd, args, options = {}) {
     const result = runProcess("git", ["-c", "core.hooksPath=/dev/null", ...args], {
         cwd,
         env: options.env,
+        input: options.input,
         timeoutMs: options.timeoutMs ?? 120000
     });
     if (result.code !== 0 && !options.allowFailure) {
@@ -57,28 +58,43 @@ export function git(cwd, args, options = {}) {
     return result;
 }
 
+// Retry only the download, before creating any worktree or running checks.
+function fetchObjects(mirror, baseSha, repository, missing) {
+    const source = missing ? ["--stdin", "origin"] : ["--depth=1", "--no-filter", "origin", `${baseSha}:refs/jai/pins/${baseSha}`];
+    const transient = /connection (?:reset|refused|timed out)|recv failure|early eof|remote end hung up|unexpected disconnect|could not resolve host|http\/2 stream|tls connection was non-properly terminated|(?:error|http)\s*(?::|code=)?\s*(?:408|429|5\d\d)\b/i;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+        const result = git(mirror, ["-c", "http.version=HTTP/1.1", "fetch", "--no-tags",
+            "--no-recurse-submodules", "--no-write-fetch-head", ...source], {
+            input: missing?.join("\n"), allowFailure: true, timeoutMs: 180000
+        });
+        if (result.code === 0) return;
+        const target = `${baseSha} from ${repository ?? "the upstream"}`;
+        if (!result.timedOut && !transient.test(result.stderr)) {
+            throw new Error(`Could not fetch the scenario's pinned commit ${target}. Check repository access and scenario compatibility.`);
+        }
+        if (attempt === 3) throw new Error(`Network interrupted while fetching ${target} after 3 attempts. Check the worker's connection and retry.`);
+        // The job runs in a synchronous child process. The worker keeps renewing its lease.
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000 * attempt);
+    }
+}
+
 /**
- * Ensure the local upstream mirror exists and contains the base commit.
+ * Ensure the local upstream mirror contains the complete pinned snapshot.
  * @param {any} config resolved configuration
  * @param {string} baseSha full commit SHA
  * @returns {string} mirror path
  */
 export function ensureMirror(config, baseSha) {
+    if (!/^[0-9a-f]{40}$/.test(baseSha)) throw new Error("The scenario must pin a full commit SHA.");
     const mirror = config.repo.mirror_path;
     const repository = githubRepository(config.repo.upstream_url);
     if (!fs.existsSync(path.join(mirror, ".git"))) {
         if (fs.existsSync(mirror) && fs.readdirSync(mirror).length > 0) {
             throw new Error(`Mirror path exists but is not a git repository: ${mirror}`);
         }
-        ensureDir(path.dirname(mirror));
-        const clone = runProcess(
-            "git",
-            ["clone", "--filter=blob:none", "--no-checkout", "--", config.repo.upstream_url, mirror],
-            { cwd: config.root, timeoutMs: 900000 }
-        );
-        if (clone.code !== 0) {
-            throw new Error(`Upstream clone failed: ${clone.stderr.slice(-800)}`);
-        }
+        ensureDir(mirror);
+        git(mirror, ["init", "--quiet"]);
+        git(mirror, ["remote", "add", "origin", config.repo.upstream_url]);
     }
     if (repository) {
         const origin = git(mirror, ["config", "--local", "--get", "remote.origin.url"], { allowFailure: true }).stdout;
@@ -86,15 +102,17 @@ export function ensureMirror(config, baseSha) {
             throw new Error(`The cached mirror does not match ${repository}. Check the worker's JAI_MIRROR_PATH.`);
         }
     }
-    const check = git(mirror, ["cat-file", "-e", `${baseSha}^{commit}`], { allowFailure: true });
-    if (check.code !== 0) {
-        const fetch = git(mirror, ["fetch", "--filter=blob:none", "origin", baseSha], { allowFailure: true, timeoutMs: 600000 });
-        if (fetch.code !== 0) {
-            throw new Error(`Could not fetch the scenario's pinned commit ${baseSha} from ${repository ?? "the upstream"}. Check repository access and scenario compatibility.`);
-        }
+    const check = git(mirror, ["cat-file", "-e", `${baseSha}^{commit}`], { allowFailure: true,
+        env: { ...scrubbedEnv(), GIT_NO_LAZY_FETCH: "1" } });
+    if (check.code !== 0) fetchObjects(mirror, baseSha, repository);
+    // Older workers used --filter=blob:none. Only inspect the pinned tree, never its history.
+    if (git(mirror, ["config", "--get", "--bool", "remote.origin.promisor"], { allowFailure: true }).stdout.trim() === "true") {
+        const objects = git(mirror, ["rev-list", "--objects", "--no-object-names", "--missing=print", `${baseSha}^{tree}`]);
+        const missing = objects.stdout.split("\n").filter(line => line.startsWith("?")).map(line => line.slice(1));
+        if (missing.length) fetchObjects(mirror, baseSha, repository, missing);
     }
     const resolved = git(mirror, ["rev-parse", "--verify", `${baseSha}^{commit}`]).stdout.trim();
-    if (!/^[0-9a-f]{40}$/.test(resolved)) {
+    if (resolved !== baseSha) {
         throw new Error(`Base SHA did not resolve to a commit: ${baseSha}`);
     }
     return mirror;
@@ -112,10 +130,7 @@ export function createWorktree(input) {
         throw new Error(`Workspace already exists and is not empty: ${destination}`);
     }
     ensureDir(path.dirname(destination));
-    const add = git(mirror, ["worktree", "add", "--detach", destination, baseSha], { timeoutMs: 300000 });
-    if (add.code !== 0) {
-        throw new Error(`git worktree add failed: ${add.stderr.slice(-800)}`);
-    }
+    git(mirror, ["worktree", "add", "--detach", destination, baseSha], { timeoutMs: 300000 });
     const switchResult = git(destination, ["switch", "-c", branch], { allowFailure: true });
     if (switchResult.code !== 0) {
         throw new Error(`Could not create run branch ${branch}: ${switchResult.stderr.slice(-500)}`);
@@ -153,14 +168,14 @@ export function ensureDependencies(config, worktree) {
         return { mode: "cached", cacheKey: "none", durationMs: 0, nodeModules: false };
     }
     const cacheKey = sha256(fs.readFileSync(packageJson)).slice(0, 16);
-    const cacheDir = path.join(config.root, ".work", "deps", cacheKey);
-    const cachedModules = path.join(cacheDir, "node_modules");
+    const defaultCache = path.join(config.root, ".work", "deps", cacheKey, "node_modules");
+    const workspaceCache = path.join(config.workspace.root, ".deps", cacheKey, "node_modules");
+    let cachedModules = fs.existsSync(workspaceCache) ? workspaceCache : defaultCache;
     const targetModules = path.join(worktree, "node_modules");
     const started = Date.now();
 
     const alreadyCached = fs.existsSync(cachedModules);
     if (!alreadyCached) {
-        ensureDir(cacheDir);
         const install = runProcess(
             "npm",
             ["install", "--prefer-offline", "--legacy-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", config.npmCache],
@@ -172,7 +187,16 @@ export function ensureDependencies(config, worktree) {
         if (!fs.existsSync(targetModules)) {
             throw new Error("Dependency install completed without node_modules.");
         }
-        fs.renameSync(targetModules, cachedModules);
+        ensureDir(path.dirname(cachedModules));
+        try {
+            fs.renameSync(targetModules, cachedModules);
+        } catch (error) {
+            // Docker mounts the workspace as a volume separate from the image's .work.
+            if (error.code !== "EXDEV") throw error;
+            cachedModules = workspaceCache;
+            ensureDir(path.dirname(cachedModules));
+            fs.renameSync(targetModules, cachedModules);
+        }
     }
     if (fs.existsSync(targetModules) || fs.lstatSync(targetModules, { throwIfNoEntry: false })) {
         fs.rmSync(targetModules, { recursive: true, force: true });
