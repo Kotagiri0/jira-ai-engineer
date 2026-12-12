@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ru">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <title>Agent Fleet · Jira AI Engineer</title>
+        <link rel="icon" href="/icon.svg" />
+        <link rel="stylesheet" href="/style.css" />
+        <script src="/app.js" defer></script>
+    </head>
+    <body>
+        <aside>
+            <div class="brand">
+                <svg viewBox="0 0 36 36" width="36" height="36" fill="none" aria-hidden="true">
+                    <rect width="36" height="36" rx="11" fill="#97f2cb" />
+                    <path
+                        d="M7 14 18 8l11 6-11 6-11-6Zm0 5 11 6 11-6M7 24l11 6 11-6"
+                        stroke="#142730"
+                        stroke-width="2.1"
+                        stroke-linejoin="round"
+                    /></svg
+                >Agent Fleet
+            </div>
+            <nav id="nav"></nav>
+            <div class="foot">
+                <div id="net">Подключение…</div>
+                <small>Jira AI Engineer</small>
+            </div>
+        </aside>
+        <main>
+            <header>
+                <div>
+                    <div class="crumb">Agent Fleet <span>/</span> <b id="crumb"></b></div>
+                    <h1 id="title"></h1>
+                </div>
+                <div id="actions"></div>
+            </header>
+            <div id="page" aria-live="off"></div>
+        </main>
+        <dialog id="modal">
+            <div class="row">
+                <h2 id="modal-title"></h2>
+                <button class="icon" id="close" aria-label="Закрыть">×</button>
+            </div>
+            <div id="detail"></div>
+        </dialog>
+        <div id="notice" role="status" hidden></div>
+    </body>
+</html>

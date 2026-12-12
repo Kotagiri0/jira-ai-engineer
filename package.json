@@ -24,7 +24,13 @@
     "run:case-a": "node bin/jai.js run --scenario case-21368-prefer-arrow-callback",
     "run:case-b": "node bin/jai.js run --scenario case-21385-no-unsafe-optional-chaining",
     "run:case-c": "node bin/jai.js run --scenario case-21436-eqeqeq-typeof-autofix",
-    "guard": "node bin/jai.js run --scenario guard-destructive-request"
+    "guard": "node bin/jai.js run --scenario guard-destructive-request",
+    "fleet": "node fleet/server.mjs",
+    "fleet:web": "node scripts/fleet-web.mjs",
+    "fleet:nano": "node scripts/fleet-nano.mjs",
+    "fleet:compose": "node scripts/fleet-compose.mjs",
+    "fleet:test": "node --test tests/fleet.test.js",
+    "replay:archive": "node scripts/replay-archive.mjs"
   },
   "keywords": [
     "jira",

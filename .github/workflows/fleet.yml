@@ -1,0 +1,22 @@
+name: Agent Fleet smoke
+on:
+  pull_request:
+    paths: ['fleet/**','scripts/fleet-*.mjs','package.json','tests/fleet.test.js','compose.fleet.yaml','.github/workflows/fleet.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fleet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - run: npm run fleet:test
+      - run: npm install --ignore-scripts --no-save --package-lock=false playwright@1.62.1
+      - run: npm run fleet:web
+      - run: npm run fleet:compose

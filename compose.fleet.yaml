@@ -1,0 +1,28 @@
+name: jira-agent-fleet
+services:
+  controller:
+    build:
+      context: .
+      dockerfile: fleet/Dockerfile
+    environment:
+      FLEET_ADMIN_PASSWORD: ${FLEET_ADMIN_PASSWORD:?Set a unique password with 16 or more characters}
+      FLEET_DOCKER_URL: http://fleet-controller:7481
+      FLEET_PUBLIC_URL: ${FLEET_PUBLIC_URL:-}
+    networks:
+      default:
+        aliases: [fleet-controller]
+    ports:
+      - "127.0.0.1:7480:7480"
+      - "127.0.0.1:7481:7481"
+    volumes:
+      - fleet-data:/app/var/fleet
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+networks:
+  default:
+    name: jai-fleet-workers
+volumes:
+  fleet-data: {}

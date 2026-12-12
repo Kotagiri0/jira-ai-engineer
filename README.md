@@ -13,6 +13,10 @@ On 9 December, the NanoPi live run at revision `1d95a12` verified three ESLint f
 
 On 12 December, GPT-6.2 Sol verified 4 of the original 10 benchmark tasks and 1 of 5 additional assignments on NanoPi with SIE disabled. Four tasks stopped at dependency setup. RouterAI returned HTTP 402 on another. The separate JSON example also passed. All six successful patches passed a second check on the device. [Offline review](docs/nano-review.html) · [Per-run results](docs/nano-results.json) · [Limitations](docs/HOLDOUT.md)
 
+## Agent Fleet
+
+Run `npm run fleet` and open [the local dashboard](http://127.0.0.1:7480). Register a Docker or native worker, submit a diagnostic task and inspect its execution history. Shared OpenAI and OpenRouter keys are optional. [Setup, routing, cost estimates and limits](fleet/README.md).
+
 ## Run locally
 
 Requires Node.js 22.13+ or 24, npm, Git, and network access for the first checkout and upstream dependency installation.
