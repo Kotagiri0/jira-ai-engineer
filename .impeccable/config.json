@@ -1,0 +1,26 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "geist",
+        "files": [
+          "src/fleet/ui/fleet.css"
+        ],
+        "createdAt": "2026-12-12T13:28:58.764Z",
+        "reason": "Codex: Chose Geist for compact worker labels and tabular counts in the developer console. The desktop and phone layouts were checked at 320–1440 px."
+      },
+      {
+        "rule": "overused-font",
+        "value": "geist mono",
+        "files": [
+          "src/fleet/ui/fleet.css"
+        ],
+        "createdAt": "2026-12-12T13:28:58.781Z",
+        "reason": "Codex: Chose Geist Mono to distinguish ticket keys, model IDs and aligned patch text from the surrounding worker labels."
+      }
+    ]
+  }
+}
