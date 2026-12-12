@@ -5,6 +5,9 @@
 *{box-sizing:border-box} body{margin:0;color:#152e38;background:#f6f7f5;font:15px/1.5 system-ui,sans-serif}
 header{display:flex;align-items:center;justify-content:space-between;padding:18px 4%;background:#102e36;color:white}
 header b{font-size:19px;letter-spacing:-.6px}header span{font-size:12px;color:#b9e2d7;letter-spacing:.1em}
+#totals{width:92%;margin:22px auto 0;max-width:1450px;display:flex;gap:14px;flex-wrap:wrap}
+#totals:empty{display:none}#totals div{flex:1 1 160px;padding:8px 18px;border-left:3px solid #148064}
+#totals strong{font-size:23px;display:block;font-variant-numeric:tabular-nums}
 main{width:92%;margin:26px auto;max-width:1450px;display:grid;grid-template-columns:minmax(235px,26%) minmax(0,1fr);gap:30px}
 aside,article{min-width:0}aside nav{max-height:77vh;overflow:auto}h1{font-size:clamp(21px,2.1vw,30px);letter-spacing:-.7px;line-height:1.25;margin:12px 0}
 h2{font-size:16px;margin:22px 0 9px}aside h2{margin-top:0}small,.sub{color:#536b72;font-size:13px}
@@ -23,7 +26,9 @@ pre span{display:block}.plus{color:#00634c;background:#ddf6e8}.minus{color:#912d
 @media(max-width:740px){main{grid-template-columns:1fr;gap:14px;margin-top:15px}aside nav{max-height:182px}table{font-size:12px}td,th{padding:6px 3px}}
 </style>
 <header><b>Jira AI Engineer</b><span>REVIEW / READ ONLY</span></header>
+<div id="totals"></div>
 <main><aside><h2>Recent runs</h2><nav></nav></aside><article aria-live="polite">Loading evidence…</article></main>
+<script id="snapshot" type="application/json">null</script>
 <script>
 const nav=document.querySelector("nav"), panel=document.querySelector("article");
 const el=(parent,tag,text,cls="")=>{const node=document.createElement(tag);node.className=cls;if(text!=null)node.textContent=text;parent.append(node);return node};
@@ -33,7 +38,19 @@ function table(root,headers,rows){
  for(const cells of rows){const row=el(t,"tr");cells.forEach(value=>el(row,"td",value??"—"))}
 }
 function section(name,open=false){const d=el(panel,"details");d.open=open;el(d,"summary",name);return d}
-async function request(path){const r=await fetch(path);if(!r.ok)throw Error("Evidence unavailable");return r.json()}
+const snapshot=JSON.parse(document.getElementById("snapshot").textContent);
+if(snapshot){
+ document.querySelector("header span").textContent="OFFLINE REVIEW";
+ document.querySelector("aside h2").textContent="Recorded runs";
+ for(const [label,value] of snapshot.totals){
+  const tile=el(document.getElementById("totals"),"div");
+  el(tile,"small",label);el(tile,"strong",value);
+ }
+}
+async function request(path){
+ if(snapshot)return path==="/api/runs"?snapshot.rows:snapshot.details[path.split("/").pop()];
+ const r=await fetch(path);if(!r.ok)throw Error("Evidence unavailable");return r.json()
+}
 let selected=location.hash.slice(1), signature="", listSignature="";
 async function show(id){
  const r=await request("/api/runs/"+encodeURIComponent(id));
@@ -41,7 +58,7 @@ async function show(id){
  signature=JSON.stringify(r);panel.replaceChildren();
  const h=el(panel,"div",null,"row");el(h,"b",r.ticket.key);badge(h,r.outcome);
  el(panel,"h1",r.ticket.title);el(panel,"p",r.ticket.description);
- el(panel,"p",[r.adapter??"scenario","Model "+r.mode,"SIE "+r.sie.status,r.strategy,r.runner,r.stage,(r.elapsed_ms/1000).toFixed(1)+" s"].filter(Boolean).join("  ·  "),"sub");
+ el(panel,"p",[r.adapter??"scenario","Model "+r.mode,r.llm?.model,"SIE "+r.sie.status,r.sie.status==="ok"?r.strategy:"lexical",r.runner,r.stage,(r.elapsed_ms/1000).toFixed(1)+" s"].filter(Boolean).join("  ·  "),"sub");
  if(r.blocked_reason)el(panel,"p",r.blocked_reason);
  if(r.pr){
  const decision=el(panel,"div",null,"row");
@@ -78,5 +95,5 @@ async function refresh(){try{
  b.onclick=()=>{location.hash=r.run_id}}nav.scrollTop=pos}
  await show(selected)
  }catch(e){signature="";panel.textContent=e.message}}
-window.onhashchange=()=>{selected=location.hash.slice(1);refresh()};refresh();setInterval(refresh,3500)
+window.onhashchange=()=>{selected=location.hash.slice(1);refresh()};refresh();if(!snapshot)setInterval(refresh,3500)
 </script></html>

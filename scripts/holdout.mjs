@@ -3,19 +3,21 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { selectContext } from "../src/retrieval.js";
 import { loadConfig } from "../src/config.js";
-import { runScenario, searchWorkspace } from "../src/run.js";
-import { readJson } from "../src/util/fsx.js";
+import { loadScenario, runScenario, searchWorkspace } from "../src/run.js";
+import { runCheck, testDigest } from "../src/verification.js";
+import { validateCheckCommand } from "../src/policy/guard.js";
+import { atomicWriteJson, readJson } from "../src/util/fsx.js";
 import { createWorktree, ensureMirror, git, removeWorktree } from "../src/workspace/manager.js";
 
 const { values } = parseArgs({
-    options: { fresh:{type:"boolean"}, "baseline-only":{type:"boolean"}, verify: { type: "boolean" }, concurrency: { type: "string", default: "3" } }
+    options: { fresh:{type:"boolean"}, control:{type:"boolean"}, "baseline-only":{type:"boolean"}, verify: { type: "boolean" }, concurrency: { type: "string", default: "3" } }
 });
 const concurrency = Number(values.concurrency);
 if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 4) {
     throw new Error("--concurrency must be an integer from 1 through 4.");
 }
 const config = loadConfig();
-config.baselineOnly = !!values["baseline-only"];
+config.baselineOnly = !!values["baseline-only"] || !!values.control;
 if (config.baselineOnly && values.verify) throw new Error("Choose baseline-only or verify.");
 const runChecks = values.verify || config.baselineOnly;
 if (values.verify && config.llm.mode !== "live") {
@@ -81,51 +83,95 @@ function rank(paths, expected) {
     return index === -1 ? null : index + 1;
 }
 
+// Positive control only. The model path never sees the upstream implementation.
+function referenceControl(ticket, id, run) {
+    if (!values.control || run.outcome!=="reproduced" || run.attempts || run.pr) {
+        throw new Error("Reference checks require a successful baseline-only run.");
+    }
+    const cwd = run.paths.workspace;
+    const {scenario} = loadScenario(benchConfig,id);
+    if (git(cwd,["status","--porcelain"]).stdout ||
+        git(cwd,["diff","--name-only",ticket.base,ticket.fix,"--","lib"]).stdout.trim()!==ticket.target ||
+        testDigest(cwd,scenario)!==run.test_digest) {
+        throw new Error("Control requires identical tests and exactly one upstream source change.");
+    }
+    const checks = [];
+    try {
+        git(cwd,["restore","--source="+ticket.fix,"--worktree","--",ticket.target]);
+        for (const check of scenario.checks) {
+            validateCheckCommand({...check,cwd,workspaceRoot:cwd});
+            const r = runCheck(benchConfig,check,cwd);
+            checks.push({name:check.name,exit_code:r.code,timed_out:r.timedOut,stdout:r.stdout.slice(-600),stderr:r.stderr.slice(-600)});
+        }
+        if (testDigest(cwd,scenario)!==run.test_digest) throw new Error("Control test inputs changed.");
+    } finally {
+        git(cwd,["restore","--source="+ticket.base,"--worktree","--",ticket.target]);
+    }
+    if (git(cwd,["status","--porcelain"]).stdout) throw new Error("Control workspace is dirty.");
+    const control = {fix:ticket.fix,test_digest:run.test_digest,checks,
+        passed:checks.length===2 && checks.every(c=>c.exit_code===0 && !c.timed_out)};
+    atomicWriteJson(path.join(run.paths.checks,"upstream-control.json"),control);
+    return control;
+}
+
+function retrievalMetrics({lexical,sie,alternatives}, target) {
+    return {
+        context_ranks:Object.fromEntries(Object.entries(alternatives).map(([strategy,paths]) =>
+            [strategy,paths ? rank(paths,target) : null])),
+        candidates: lexical.results.length,
+        raw_rank: rank(lexical.rawPaths, target),
+        lexical_rank: rank(lexical.results.map(item => item.path), target),
+        lexical_ms: lexical.durationMs,
+        sie_rank: sie.status === "ok" ? rank(sie.after, target) : null,
+        sie_status: sie.status,
+        sie_ms: sie.durationMs ?? null
+    };
+}
+
 async function measure(ticket) {
     assertNeutralDescription(ticket);
     const id = `case-holdout-${ticket.pr}`;
-    const branch = `jai/${batchName}-retrieve-${ticket.pr}`;
-    const { worktree } = createWorktree({
-        config: benchConfig, baseSha: ticket.base, branch, destination: path.join(workspace.root, `retrieve-${ticket.pr}`)
-    });
-    let retrieval;
-    try {
-        if (git(worktree, ["cat-file", "-t", `HEAD:${ticket.target}`]).stdout.trim() !== "blob") {
-            throw new Error(`Target file for #${ticket.pr} was not present at the pinned base.`);
-        }
-        const { lexical, reranked } = await searchWorkspace(benchConfig, worktree, ticket.description);
-        const {alternatives} = selectContext({lexical,reranked},config.workspace,config.strategy);
-        retrieval = {
-            context_ranks:Object.fromEntries(Object.entries(alternatives).map(([strategy,paths]) =>
-                [strategy,paths ? rank(paths,ticket.target) : null])),
-            candidates: lexical.results.length,
-            raw_rank: rank(lexical.rawPaths, ticket.target),
-            lexical_rank: rank(lexical.results.map(item => item.path), ticket.target),
-            lexical_ms: lexical.durationMs,
-            sie_rank: reranked.status === "ok" ? rank(reranked.after, ticket.target) : null,
-            sie_status: reranked.status,
-            sie_ms: reranked.durationMs ?? null
-        };
-    } finally {
-        removeWorktree(benchConfig, worktree);
-        git(config.repo.mirror_path, ["branch", "-D", branch]);
+    const info = {pr:ticket.pr,base:ticket.base,target:ticket.target};
+    const mirror = ensureMirror(config,ticket.base);
+    if (git(mirror, ["cat-file", "-t", ticket.base + ":" + ticket.target]).stdout.trim() !== "blob") {
+        throw new Error(`Target file for #${ticket.pr} was not present at the pinned base.`);
     }
-    let verification = null;
     if (runChecks) {
         installScenario(ticket, id);
         const run = await runScenario(benchConfig, id);
         const baseline = readJson(path.join(run.paths.checks, "baseline.json"), []);
-        verification = {
+        const verification = {
             run_id: run.run_id, outcome: run.outcome, attempts: run.attempts, sie_status: run.sie.status,
             elapsed_ms: run.elapsed_ms, draft: run.pr?.state ?? null, reason: run.blocked_reason,
             context_hit:run.candidates.some(c=>c.path===ticket.target),
             plan_hit:run.planned_files?.includes(ticket.target) ?? null,
             attempts_detail:run.history,
-            failure_stage:run.outcome==="failed" ? run.stage : null,
-            baseline_reproduced: baseline.length > 0 && baseline.every(check => check.status === "verified")
+            failure_stage:["verified","reproduced"].includes(run.outcome) ? null : run.stage,
+            baseline_reproduced: baseline.some(c=>c.expected==="fail") && baseline.every(check => check.status === "verified")
         };
+        // Count exactly the retrieval seen by the planner. A second request can
+        // change the ordering or fall back independently of the actual run.
+        const artifact = readJson(path.join(run.paths.artifacts,"retrieval.json"),null);
+        if (!artifact) return {...info,verification,error:run.blocked_reason ?? "Missing retrieval evidence"};
+        if (artifact.base_sha!==ticket.base ||
+            JSON.stringify(artifact.selected.map(c=>c.path))!==JSON.stringify(run.candidates.map(c=>c.path))) {
+            throw new Error("Retrieval evidence does not match the run.");
+        }
+        const control = values.control ? referenceControl(ticket,id,run) : undefined;
+        return {...info,...retrievalMetrics(artifact,ticket.target),verification,control};
     }
-    return { pr: ticket.pr, base: ticket.base, target: ticket.target, ...retrieval, verification };
+    const branch = `jai/${batchName}-retrieve-${ticket.pr}`;
+    const {worktree} = createWorktree({
+        config: benchConfig, baseSha: ticket.base, branch, destination: path.join(workspace.root, `retrieve-${ticket.pr}`)
+    });
+    try {
+        const {lexical,reranked} = await searchWorkspace(benchConfig,worktree,ticket.description);
+        const {alternatives} = selectContext({lexical,reranked},config.workspace,config.strategy);
+        return {...info,...retrievalMetrics({lexical,sie:reranked,alternatives},ticket.target),verification:null};
+    } finally {
+        removeWorktree(benchConfig, worktree);
+        git(config.repo.mirror_path, ["branch", "-D", branch]);
+    }
 }
 
 function hitAt5(results, field) {
@@ -136,6 +182,7 @@ function mrr(results, field) {
     return results.length ? results.reduce((sum, row) => sum + (row[field] ? 1 / row[field] : 0), 0) / results.length : null;
 }
 
+console.error("Evidence: " + batchName);
 let next = 0;
 const results = new Array(tickets.length);
 const workers = Array.from({ length: Math.min(concurrency, tickets.length) }, async () => {
@@ -150,6 +197,7 @@ const workers = Array.from({ length: Math.min(concurrency, tickets.length) }, as
             results[index] = { pr: ticket.pr, base: ticket.base, target: ticket.target, error: error.message };
             console.error(`#${ticket.pr}: ${error.message}`);
         }
+        atomicWriteJson(path.join(batch,"progress.json"),results.filter(Boolean));
     }
 });
 await Promise.all(workers);
@@ -157,6 +205,7 @@ const measured = results.filter(row => row.lexical_rank !== undefined);
 const reranked = measured.filter(row => row.sie_status === "ok");
 const verified = results.filter(row => row.verification?.outcome === "verified");
 const summary = {
+    runner:config.checks.runner, model:values.verify ? config.llm.model : null,
     dataset:values.fresh ? "fresh" : "holdout", strategy:config.strategy, baseline_only:config.baselineOnly,
     context_hit_at_12:Object.fromEntries(["lexical","sie","hybrid"].map(strategy=>{
         const paired=strategy==="lexical"?measured:reranked;
@@ -170,7 +219,12 @@ const summary = {
     sie_cases: reranked.length, sie_hit_at_5: hitAt5(reranked, "sie_rank"), sie_mrr: mrr(reranked, "sie_rank"),
     live_verification: Boolean(values.verify),
     baselines_reproduced: results.filter(row => row.verification?.baseline_reproduced).length,
-    patches_verified: verified.length
+    patches_verified: verified.length,
+    reference_controls_passed:values.control ? results.filter(row=>row.control?.passed).length : null,
+    verified_fraction:values.verify ? verified.length/tickets.length : null,
+    reached_half:values.verify ? verified.length*2>=tickets.length : null
 };
+atomicWriteJson(path.join(batch,"results.json"),{summary,results});
+if (values.control && summary.reference_controls_passed!==tickets.length) process.exitCode = 1;
 console.log(JSON.stringify({ summary, results }, null, 2));
 if (results.some(row => row.error) || (runChecks && summary.baselines_reproduced !== tickets.length) || (config.sie.enabled && config.strategy!=="lexical" && reranked.length !== tickets.length)) process.exitCode = 1;

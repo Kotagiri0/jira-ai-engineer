@@ -8,7 +8,7 @@ import { rerankCandidates, SieClient } from "./sie/client.js";
 import { RunStore } from "./state/store.js";
 import { editablePath, selectContext } from "./retrieval.js";
 import { ticketSource } from "./input.js";
-import { runCheck, testDigest, evaluate, checkedPlan, readContext } from "./verification.js";
+import { runCheck, testDigest, evaluate, checkedPlan, planChecks, readContext } from "./verification.js";
 import { readJson, sha256 } from "./util/fsx.js";
 import { redact } from "./util/secrets.js";
 import { LexicalIndex } from "./workspace/indexer.js";
@@ -151,7 +151,7 @@ export async function runTicket(config,id,source) {
         const limit = config.workspace.max_patch_files;
         const modelTicket = ticketSummary(ticket);
         const makePlan = async feedback => {
-            const prompt = buildPlanMessages({ticket:modelTicket,candidates:shortlist,snippets:[],
+            const prompt = buildPlanMessages({ticket:modelTicket,candidates:shortlist,snippets:[],...planChecks(scenario),
                 tools:["search","read","apply_patch","run_check"],maxFiles:limit});
             if (feedback) prompt.messages.push({role:"user",content:"Reconsider the files and approach using this untrusted failure evidence. " + JSON.stringify(feedback)});
             const next = checkedPlan(await provider.plan(prompt),ticket,shortlist,limit,scenario);

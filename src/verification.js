@@ -6,9 +6,45 @@ import { git, runProcess } from "./workspace/manager.js";
 import { PolicyError } from "./policy/guard.js";
 import { validatePlan } from "./llm/provider.js";
 
+// Linux/Alpine alternative for runners without a Docker daemon. Only the
+// checked-out revision, its dependency cache and system binaries are visible.
+export function bubblewrapArgs(worktree, check) {
+    const args = ["--unshare-all","--unshare-user","--disable-userns","--new-session",
+        "--die-with-parent","--cap-drop","ALL","--clearenv","--setenv","HOME","/tmp",
+        "--setenv","PATH","/usr/bin:/bin","--setenv","NODE_ENV","test",
+        "--ro-bind","/usr","/usr","--ro-bind","/bin","/bin","--ro-bind","/lib","/lib",
+        "--proc","/proc","--dev","/dev","--size","67108864","--tmpfs","/tmp",
+        "--ro-bind",fs.realpathSync(worktree),"/repo"];
+    const modules = path.join(worktree,"node_modules");
+    if (fs.lstatSync(modules,{throwIfNoEntry:false})?.isSymbolicLink()) {
+        const target = fs.readlinkSync(modules);
+        const source = fs.realpathSync(modules);
+        const cachePath = /\/\.work\/deps\/[0-9a-f]{16}\/node_modules$/;
+        if (!path.isAbsolute(target) || !cachePath.test(target) ||
+            !/\/deps\/[0-9a-f]{16}\/node_modules$/.test(source)) {
+            throw new PolicyError("Unexpected dependency mount.","ISOLATION_REQUIRED");
+        }
+        args.push("--ro-bind",source,target);
+    }
+    return [...args,"--remount-ro","/","--chdir","/repo","--","/bin/sh","-ec",
+        'ulimit -u 128; ulimit -t 120; exec "$@"',"check",check.cmd,...check.args];
+}
+
 export function runCheck(config, check, worktree) {
     const env = {...scrubbedEnv(), HOME:worktree};
     const timeoutMs = check.timeout_ms ?? config.checks.timeout_ms;
+    if (config.checks.runner === "bubblewrap") {
+        if (process.platform !== "linux" || !process.getuid()) {
+            throw new PolicyError("Bubblewrap requires a non-root Linux user.","ISOLATION_REQUIRED");
+        }
+        const result = runProcess("bwrap",bubblewrapArgs(worktree,check),{
+            cwd:worktree,env:{PATH:"/usr/bin:/bin"},timeoutMs
+        });
+        if ((result.code === null && !result.timedOut) || /^bwrap:/m.test(result.stderr)) {
+            throw new PolicyError("Unable to isolate checks with Bubblewrap. "+result.stderr.slice(-400),"ISOLATION_REQUIRED");
+        }
+        return result;
+    }
     if (config.checks.runner === "docker") {
         const name = "jai-" + sha256(worktree + Date.now()).slice(0,16);
         // A non-root owner can read files created under the deployer's umask 077.
@@ -32,7 +68,7 @@ export function runCheck(config, check, worktree) {
         return result;
     }
     if (config.llm.mode !== "fixture" || config.checks.runner !== "native") {
-        throw new PolicyError("Live patch execution requires the isolated Docker runner.","ISOLATION_REQUIRED");
+        throw new PolicyError("Live patch execution requires an isolated Docker or Bubblewrap runner.","ISOLATION_REQUIRED");
     }
     return runProcess(check.cmd,check.args,{cwd:worktree,env,timeoutMs});
 }
@@ -47,6 +83,18 @@ export function testDigest(worktree, scenario) {
     })]));
 }
 
+export function planChecks(scenario) {
+    const checkKinds = new Set();
+    const checkMap = {};
+    for (const c of scenario.checks) {
+        const kind = c.kind ?? (c.name.includes("upstream") || c.name.includes("original") ?
+            "upstream" : c.name.includes("adjacent") ? "adjacent" : "regression");
+        checkKinds.add(kind);
+        if (c.criterion) (checkMap[c.criterion] ??= []).push(kind);
+    }
+    return {checkKinds:[...checkKinds],checkMap};
+}
+
 export function checkedPlan(raw, ticket, shortlist, limit, scenario) {
     const plan = validatePlan(raw);
     if (plan.files.length > limit || new Set(plan.files).size !== plan.files.length ||
@@ -54,12 +102,13 @@ export function checkedPlan(raw, ticket, shortlist, limit, scenario) {
         throw new PolicyError("Plan targets outside the editable shortlist.","PLAN_DENIED");
     }
     const ids = ticket.acceptance_criteria.map((_,i)=>"AC"+(i+1));
-    const named = scenario.checks.map(c=>c.kind ?? (c.name.includes("upstream") || c.name.includes("original") ?
-        "upstream" : c.name.includes("adjacent") ? "adjacent" : "regression"));
+    const {checkKinds,checkMap} = planChecks(scenario);
     for (const c of plan.checks) {
         const index = ticket.acceptance_criteria.indexOf(c.criterion);
         if (index >= 0) c.criterion = ids[index];
-        if (!ids.includes(c.criterion) || !named.includes(c.check)) throw new Error("Unrecognized criterion or check in plan.");
+        if (!ids.includes(c.criterion) || !(checkMap[c.criterion] ?? checkKinds).includes(c.check)) {
+            throw new Error("Unrecognized criterion or check in plan. Expected " + ids.join(", ") + " with matching checks.");
+        }
     }
     if (ids.some(id=>!plan.checks.some(c=>c.criterion===id))) throw new Error("Incomplete criterion coverage.");
     return plan;

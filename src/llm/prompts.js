@@ -5,12 +5,15 @@
  * @returns {{messages:{role:string,content:string}[], schema:any}} messages and output schema
  */
 export function buildPlanMessages(input) {
+    const ids = (input.ticket.acceptance_criteria ?? []).map((_,i)=>"AC"+(i+1));
+    const kinds = input.checkKinds ?? ["regression","adjacent","upstream"];
+    const paths = input.candidates.map(c=>c.path);
     const schema = {
         type: "object",
         required: ["summary", "files", "steps", "checks"],
         properties: {
             summary: { type: "string" },
-            files: { type: "array", minItems: 1, maxItems: input.maxFiles, items: { type: "string" } },
+            files: { type: "array", minItems: 1, maxItems: input.maxFiles, items: { type: "string", ...(paths.length ? {enum:paths} : {}) } },
             steps: { type: "array", minItems: 1, items: { type: "string" } },
             checks: {
                 type: "array",
@@ -19,8 +22,8 @@ export function buildPlanMessages(input) {
                     type: "object",
                     required: ["criterion", "check"],
                     properties: {
-                        criterion: { type: "string" },
-                        check: { type: "string", enum: ["regression", "adjacent", "upstream"] }
+                        criterion: { type: "string", ...(ids.length ? {enum:ids} : {}) },
+                        check: { type: "string", enum: kinds }
                     }
                 }
             },
@@ -55,7 +58,8 @@ export function buildPlanMessages(input) {
         `AVAILABLE TOOLS: ${input.tools.join(", ")}`,
         "",
         "Produce the plan JSON with keys: summary, files, steps, checks, risk.",
-        "Cover EVERY acceptance criterion in order. Each checks entry must contain criterion (AC1, AC2, etc.) and check. Allowed check values are regression, adjacent, and upstream.",
+        "Cover every criterion in order. Use the exact IDs below, without descriptions. Allowed check values: "+kinds.join(", ")+".",
+        ...ids.map((id,i)=>id+" ["+(input.checkMap?.[id] ?? kinds.join("/"))+"]: "+input.ticket.acceptance_criteria[i]),
         "Do not include code or a patch in this response."
     ].join("\n");
     return {
