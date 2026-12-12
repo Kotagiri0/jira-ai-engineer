@@ -23,3 +23,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+## Lucide
+
+The fleet dashboard uses Lucide icons under the ISC license, with MIT notices for Feather-derived icons. The notices and upstream revision are included in [the SVG sprite](src/fleet/ui/lucide.svg). [Lucide license](https://lucide.dev/license)

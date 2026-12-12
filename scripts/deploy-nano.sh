@@ -77,7 +77,7 @@ cd "$candidate"
 printf 'Checking %s. Log: %s/verify.log\n' "$revision" "$candidate"
 printf '%s\n' "$revision" > "$deploy_root/last-attempt.tmp"
 mv -f -- "$deploy_root/last-attempt.tmp" "$deploy_root/last-attempt"
-if ! npm test > verify.log 2>&1; then
+if ! (npm ci --ignore-scripts --omit=optional --cache .npm-cache && npm test) > verify.log 2>&1; then
     printf 'Unit tests failed for %s. See %s/verify.log\n' "$revision" "$candidate" >&2
     exit 1
 fi

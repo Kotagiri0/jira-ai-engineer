@@ -9,11 +9,20 @@ Infer-a-Thon 2026 · Track 2 · Agentic Engineering
 
 Superlinked has permission to republish this project as an example.
 
+## Fleet dashboard
+
+Run `npm ci --ignore-scripts --omit=optional` once, then `npm run panel` to manage Docker worker profiles, provider accounts, shared secrets, and Jira routing. In another terminal, run `npm run panel:open` to open the local dashboard and sign in. The [fleet walkthrough](docs/FLEET.md) covers fixture runs, live OpenCode demos, optional pull requests to a private sample repository, and remote workers.
+
+For a hosted panel, see [Adding a node to Railway](docs/RAILWAY.md). The panel can install a Linux worker over SSH. Workers connect over outbound HTTPS and can keep their OpenRouter credentials on the worker host.
+
+In **Tickets → Change repository**, enter a GitHub `owner/repo` or HTTPS URL to [choose the source for new fleet jobs](docs/FLEET.md#source-repository). The bundled checks require the pinned ESLint commits. The demo PR destination is configured separately.
+
 ## Run locally
 
 Requires Node.js 22.13+ or 24, npm, Git, and network access for the first checkout and upstream dependency installation.
 
 ```bash
+npm ci --ignore-scripts --omit=optional
 node bin/jai.js list
 npm test
 npm run bootstrap

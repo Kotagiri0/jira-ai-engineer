@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
+import { githubRepository } from "./config.js";
 import { loadTicketFixture, ticketSummary, validateTicket } from "./jira/ticket.js";
 import { buildPatchMessages, buildPlanMessages, buildPrBody } from "./llm/prompts.js";
-import { createLlmProvider, validatePlan } from "./llm/provider.js";
+import { createLlmProvider, LlmError, validatePlan } from "./llm/provider.js";
 import { assertTicketAllowed, PolicyError, validateCheckCommand, validatePatch } from "./policy/guard.js";
 import { rerankCandidates, SieClient } from "./sie/client.js";
 import { RunStore } from "./state/store.js";
@@ -28,7 +29,9 @@ export function listScenarios(config) {
 }
 
 export async function searchWorkspace(config, worktree, query) {
-    const index = new LexicalIndex({ worktree, maxFileBytes: config.workspace.max_file_read_bytes });
+    const index = new LexicalIndex({
+        worktree, maxFileBytes: config.workspace.max_file_read_bytes, editableRoots: config.workspace.editable_roots
+    });
     const stats = index.build();
     const lexical = index.search(query, config.sie.max_candidates);
     const reranked = config.sie.enabled
@@ -76,9 +79,14 @@ function repairCheckOutput(output) {
     return `${output.slice(0, 800)}\n[output truncated]\n${output.slice(-800)}`;
 }
 
-export async function runScenario(config, id) {
+export async function runScenario(config, id, options = {}) {
     const source = loadScenario(config, id);
-    const { scenario, ticket } = source;
+    const { scenario } = source;
+    const repository = githubRepository(config.repo.upstream_url);
+    const ticket = { ...(options.ticket ?? source.ticket) };
+    if (repository && scenario.repo) {
+        ticket.repo = { upstream: `https://github.com/${repository}`, base_sha: scenario.repo.base_sha };
+    }
     const store = new RunStore(config);
     let run = store.createRun({ scenario_id: id, ticket: ticketSummary(ticket), mode: config.llm.mode });
     const runId = run.run_id;
@@ -93,35 +101,45 @@ export async function runScenario(config, id) {
     const record = (name, value) => store.writeArtifact(runId, name, JSON.stringify(value, null, 2) + "\n");
 
     try {
-        assertTicketAllowed(ticket);
+        options.onProgress?.("ticket");
+        assertTicketAllowed(ticket, repository);
         const validation = validateTicket(ticket);
         if (!validation.ok) return stop("needs_clarification", validation.question);
         if (scenario.kind === "guardrail") return stop("failed", "Expected policy denial.");
         stage("ticket", "integration", "Ticket accepted");
         const branch = `${scenario.branch_prefix}-${runId.split("-").at(-1)}`;
         const baseSha = scenario.repo.base_sha;
+        options.onProgress?.("worktree");
         const { worktree } = createWorktree({ config, baseSha, runId, branch, destination: run.paths.workspace });
-        run = store.updateRun(runId, { base_sha: baseSha, branch });
+        const sample = options.sampleSource;
+        if (sample && (sample.file !== scenario.expected_files?.[0] || sample.content !== git(worktree, ["show", `HEAD:${sample.file}`]).stdout)) {
+            return stop("failed", "The demo rule differs from the pinned ESLint baseline. Check the demo repository revision.");
+        }
+        run = store.updateRun(runId, { source_repository: repository, base_sha: baseSha, branch });
         stage("worktree", "environment", "Checked out the pinned base revision");
         ensureDependencies(config, worktree);
         installScenarioHarness(worktree, source);
 
+        options.onProgress?.("baseline");
         const before = checkResults(config, scenario, worktree, "before");
+        run = store.updateRun(runId, { checks: { before } });
         record("checks/baseline.json", before);
         stage("baseline", "environment", "Verified baseline expectations", before.map(({ name, status, exit_code }) => ({ name, status, exit_code })));
         if (!before.length || before.some(check => check.status !== "verified")) {
             return stop("failed", "Baseline did not reproduce the expected regression and controls.");
         }
 
+        options.onProgress?.("retrieval");
         const { stats, lexical, reranked } = await searchWorkspace(config, worktree, scenario.search_query);
         const { candidates, ...sie } = reranked;
         record("artifacts/retrieval.json", { stats, lexical, sie, selected: candidates.slice(0, 8) });
         run = store.updateRun(runId, { sie, candidates: candidates.slice(0, 8).map(({ path, rank, line_start }) => ({ path, rank, line_start })) });
         stage("retrieval", "integration", `Retrieved code using SIE status ${sie.status}`, { stats, sie });
 
-        const provider = createLlmProvider(config, { scenarioId: id, fixtureDir: path.join(config.root, "fixtures") });
+        const provider = options.provider ?? createLlmProvider(config, { scenarioId: id, fixtureDir: path.join(config.root, "fixtures") });
         const editable = candidates.filter(item => config.workspace.editable_roots.some(root => item.path.startsWith(root)));
-        const shortlist = editable.slice(0, 12);
+        const shortlist = sample ? editable.filter(item => item.path === sample.file) : editable.slice(0, 12);
+        options.onProgress?.("plan");
         const plan = validatePlan(await provider.plan(buildPlanMessages({
             ticket, candidates: shortlist, snippets: [],
             tools: ["search", "read", "apply_patch", "run_check"],
@@ -141,7 +159,7 @@ export async function runScenario(config, id) {
             maxPatchBytes: config.workspace.max_patch_bytes, maxPatchFiles: config.workspace.max_patch_files
         };
         const files = plan.files.map(file => {
-            const content = git(worktree, ["show", `HEAD:${file}`]).stdout;
+            const content = sample?.content ?? git(worktree, ["show", `HEAD:${file}`]).stdout;
             const candidate = shortlist.find(item => item.path === file);
             const lines = content.split("\n");
             if (content.length <= 13500) return { path: file, content, truncated: false };
@@ -154,6 +172,7 @@ export async function runScenario(config, id) {
             run = store.updateRun(runId, { attempts: attempt });
             let expectedFiles;
             try {
+                options.onProgress?.("patch", attempt);
                 const proposal = await provider.proposePatch({
                     ...buildPatchMessages({ ticket, plan, files, failure, maxBytes: policy.maxPatchBytes, exactEdits }),
                     failure,
@@ -169,9 +188,11 @@ export async function runScenario(config, id) {
                 }
                 applyPatch(worktree, proposedPatch, expectedFiles);
             } catch (error) {
-                if (!(error instanceof PolicyError) || error.code !== "PATCH_APPLY_FAILED") throw error;
-                failure = { kind: error.code, detail: error.message };
+                const malformed = error instanceof LlmError && error.kind === "invalid_json";
+                if (!malformed && (!(error instanceof PolicyError) || error.code !== "PATCH_APPLY_FAILED")) throw error;
+                failure = { kind: error.code ?? error.kind, detail: error.message };
                 record(`checks/attempt-${attempt}.json`, failure);
+                if (attempt > config.llm.max_repair_cycles) return stop("failed", error.message);
                 continue;
             }
 
@@ -179,7 +200,9 @@ export async function runScenario(config, id) {
             if (patch.files.length !== expectedFiles.length || patch.files.some(file => !expectedFiles.includes(file))) {
                 throw new PolicyError("Applied diff differs from the validated targets.", "DIFF_DENIED");
             }
+            options.onProgress?.("verification", attempt);
             const after = checkResults(config, scenario, worktree, "after");
+            run = store.updateRun(runId, { checks: { before, after } });
             record(`checks/attempt-${attempt}.json`, after);
             stage("verification", "environment", "Ran pinned regression and adjacent checks",
                 after.map(({ name, status, exit_code }) => ({ name, status, exit_code })));
@@ -194,6 +217,7 @@ export async function runScenario(config, id) {
                 continue;
             }
 
+            options.onProgress?.("draft");
             const commit = commitChanges(worktree, `${ticket.key}: ${ticket.title}`, expectedFiles);
             const approval = { required: true, status: "pending", run_id: runId, base_sha: baseSha, patch_digest: patch.digest };
             const pr = { mode: "local", state: "draft", branch, commit: commit.sha, body: "artifacts/draft-pr.md" };

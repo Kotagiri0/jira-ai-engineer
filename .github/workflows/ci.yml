@@ -23,5 +23,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
+      - run: npm ci --ignore-scripts --omit=optional
       - run: npm test
       - run: npm run verify

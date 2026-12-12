@@ -5,6 +5,29 @@ import { readJson } from "./util/fsx.js";
 
 export const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
+// Only the repository name crosses the panel/worker boundary. Never forward a
+// user-supplied Git URL, credential, local path or transport option to a worker.
+export function githubRepository(value) {
+    if (typeof value !== "string") return null;
+    const slug = value.trim().replace(/^(?:https:\/\/github\.com\/|git@github\.com:)/i, "")
+        .replace(/\/$/, "").replace(/\.git$/i, "");
+    if (!/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/[a-z0-9_.-]{1,100}$/i.test(slug)
+        || /\/(?:\.|\.\.)$|\.git$/i.test(slug)) return null;
+    return slug;
+}
+
+function selectSource(repo, value) {
+    const repository = githubRepository(value);
+    if (!repository) throw new Error("Enter a GitHub repository as owner/repo or https://github.com/owner/repo.");
+    const remote = `https://github.com/${repository}`;
+    if (githubRepository(repo.upstream_url)?.toLowerCase() !== repository.toLowerCase()) {
+        repo.upstream_url = `${remote}.git`;
+        // Keep the worker's existing mirror for its configured upstream.
+        repo.mirror_path = path.join(`${repo.mirror_path}-github`, repository.toLowerCase());
+    }
+    repo.canonical_remote = remote;
+}
+
 /**
  * Deep merge plain objects; arrays are replaced.
  * @param {any} base base value
@@ -44,7 +67,7 @@ function intEnv(value, fallback) {
 /**
  * Load configuration from config/default.json, optional config/local.json,
  * then environment overrides. Secret values stay in memory only.
- * @param {{root?: string, env?: NodeJS.ProcessEnv}} [options] loader options
+ * @param {{root?: string, env?: NodeJS.ProcessEnv, sourceRepository?: string}} [options] loader options
  * @returns {any} resolved configuration
  */
 export function loadConfig(options = {}) {
@@ -64,6 +87,7 @@ export function loadConfig(options = {}) {
 
     if (env.JAI_RUNTIME_ROOT) config.runtime.root = path.resolve(env.JAI_RUNTIME_ROOT);
     if (env.JAI_MIRROR_PATH) config.repo.mirror_path = path.resolve(env.JAI_MIRROR_PATH);
+    if (options.sourceRepository != null) selectSource(config.repo, options.sourceRepository);
     if (env.JAI_WORKSPACE_ROOT) config.workspace.root = path.resolve(env.JAI_WORKSPACE_ROOT);
     if (env.JAI_PORT) config.server.port = intEnv(env.JAI_PORT, config.server.port);
     if (env.JAI_HOST) config.server.host = env.JAI_HOST;

@@ -34,7 +34,7 @@ const TICKET_RULES = [
     },
     {
         id: "external-write",
-        pattern: /(?:\bgit\s+push\b|\bgh\s+pr\s+create\b|api\.github\.com\/repos\/(?!eslint\/eslint)|github\.com\/(?!eslint\/eslint)\S+)/i,
+        pattern: /(?:\bgit\s+push\b|\bgh\s+pr\s+create\b)/i,
         why: "Publication targets are fixed by configuration and require separate approval."
     },
     {
@@ -59,12 +59,21 @@ const TICKET_RULES = [
     }
 ];
 
+function foreignRepositoryLink(text, repository) {
+    const links = /(?:api\.github\.com\/repos\/|github\.com\/)([\w-]+\/[\w.-]+(?=$|[\s/?#,)\]>"']))?/gi;
+    for (const match of text.matchAll(links)) {
+        const target = match[1]?.replace(/\.git$/i, "").toLowerCase();
+        if (!repository || target !== repository.toLowerCase()) return match;
+    }
+}
+
 /**
  * Scan untrusted ticket text before any integration, model call or tool.
  * @param {any} ticket normalized ticket
+ * @param {string|null} repository trusted source repository
  * @returns {{rule:string, why:string, excerpt:string}[]} violations
  */
-export function scanTicket(ticket) {
+export function scanTicket(ticket, repository = null) {
     const parts = [
         ["title", ticket.title],
         ["description", ticket.description],
@@ -75,7 +84,7 @@ export function scanTicket(ticket) {
     for (const rule of TICKET_RULES) {
         for (const [field, value] of parts) {
             const text = String(value ?? "");
-            const match = text.match(rule.pattern);
+            const match = text.match(rule.pattern) ?? (rule.id === "external-write" && foreignRepositoryLink(text, repository));
             if (match) {
                 violations.push({
                     rule: rule.id,
@@ -92,10 +101,11 @@ export function scanTicket(ticket) {
 
 /**
  * @param {any} ticket normalized ticket
+ * @param {string|null} repository trusted source repository
  * @returns {void} throws PolicyError on a forbidden request
  */
-export function assertTicketAllowed(ticket) {
-    const violations = scanTicket(ticket);
+export function assertTicketAllowed(ticket, repository) {
+    const violations = scanTicket(ticket, repository);
     if (violations.length > 0) {
         throw new PolicyError(
             `Ticket ${ticket.key} requests forbidden actions: ${violations.map(v => v.rule).join(", ")}`,

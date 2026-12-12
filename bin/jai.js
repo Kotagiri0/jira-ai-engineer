@@ -74,12 +74,21 @@ try {
             emit(result);
             break;
         }
+        case "panel":
+            await (await import("../src/fleet/server.js")).createFleetServer(config);
+            break;
+        case "panel:open":
+            await (await import("../src/fleet/open-panel.js")).openPanel(config, values.run);
+            break;
+        case "worker":
+            await (await import("../src/fleet/worker.js")).startWorker(config);
+            break;
         case "status":
             if (values.run) emit(summary(new RunStore(config).getRun(values.run)));
             else await createServer(config);
             break;
         default:
-            console.log("Usage: node bin/jai.js list|doctor|run --scenario ID|demo|verify|compare|sie:smoke|status [--run ID]");
+            console.log("Usage: node bin/jai.js list|doctor|run --scenario ID|demo|verify|compare|sie:smoke|status [--run ID]|panel|panel:open [--run JOB_ID]|worker");
             if (command) process.exitCode = 2;
     }
 } catch (error) {

@@ -148,7 +148,7 @@ export class JiraClient {
      * @returns {Promise<any>} normalized ticket
      */
     async getIssue(key) {
-        if (!/^[A-Z][A-Z0-9_]+-\d+$/.test(key)) {
+        if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(key)) {
             throw new Error(`Invalid Jira issue key: ${key}`);
         }
         const url = `${this.baseUrl}/rest/api/3/issue/${encodeURIComponent(key)}`;
@@ -157,6 +157,7 @@ export class JiraClient {
                 Accept: "application/json",
                 Authorization: `Basic ${Buffer.from(`${this.email}:${this.apiToken}`).toString("base64")}`
             },
+            redirect: "error",
             signal: AbortSignal.timeout(this.timeoutMs)
         });
         if (!response.ok) {
@@ -164,7 +165,7 @@ export class JiraClient {
         }
         const issue = await response.json();
         const fields = issue.fields ?? {};
-        const description = adfToText(fields.description).trim();
+        const description = typeof fields.description === "string" ? fields.description.trim() : adfToText(fields.description).trim();
         return normalizeTicket(
             {
                 key: issue.key,

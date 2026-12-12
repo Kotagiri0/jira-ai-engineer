@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { githubRepository } from "../config.js";
 import { ensureDir, readFileLimited, sha256 } from "../util/fsx.js";
 import { redact, scrubbedEnv } from "../util/secrets.js";
 import { PolicyError, resolveInside } from "../policy/guard.js";
@@ -64,6 +65,7 @@ export function git(cwd, args, options = {}) {
  */
 export function ensureMirror(config, baseSha) {
     const mirror = config.repo.mirror_path;
+    const repository = githubRepository(config.repo.upstream_url);
     if (!fs.existsSync(path.join(mirror, ".git"))) {
         if (fs.existsSync(mirror) && fs.readdirSync(mirror).length > 0) {
             throw new Error(`Mirror path exists but is not a git repository: ${mirror}`);
@@ -71,18 +73,24 @@ export function ensureMirror(config, baseSha) {
         ensureDir(path.dirname(mirror));
         const clone = runProcess(
             "git",
-            ["clone", "--filter=blob:none", "--no-checkout", config.repo.upstream_url, mirror],
+            ["clone", "--filter=blob:none", "--no-checkout", "--", config.repo.upstream_url, mirror],
             { cwd: config.root, timeoutMs: 900000 }
         );
         if (clone.code !== 0) {
             throw new Error(`Upstream clone failed: ${clone.stderr.slice(-800)}`);
         }
     }
+    if (repository) {
+        const origin = git(mirror, ["config", "--local", "--get", "remote.origin.url"], { allowFailure: true }).stdout;
+        if (githubRepository(origin)?.toLowerCase() !== repository.toLowerCase()) {
+            throw new Error(`The cached mirror does not match ${repository}. Check the worker's JAI_MIRROR_PATH.`);
+        }
+    }
     const check = git(mirror, ["cat-file", "-e", `${baseSha}^{commit}`], { allowFailure: true });
     if (check.code !== 0) {
         const fetch = git(mirror, ["fetch", "--filter=blob:none", "origin", baseSha], { allowFailure: true, timeoutMs: 600000 });
         if (fetch.code !== 0) {
-            throw new Error(`Base commit ${baseSha} is not present in the mirror and could not be fetched.`);
+            throw new Error(`Could not fetch the scenario's pinned commit ${baseSha} from ${repository ?? "the upstream"}. Check repository access and scenario compatibility.`);
         }
     }
     const resolved = git(mirror, ["rev-parse", "--verify", `${baseSha}^{commit}`]).stdout.trim();

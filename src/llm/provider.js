@@ -81,6 +81,8 @@ export class OpenAICompatibleProvider {
         this.model = config.model;
         this.isSol = /^(?:openai\/)?gpt-6\.2-sol$/.test(this.model);
         this.responseFormat = config.response_format ?? "json_object";
+        this.generation = config.generation;
+        this.onUsage = config.onUsage;
         this.timeoutMs = config.timeout_ms ?? 90000;
         this.retries = 1;
         this.calls = 0;
@@ -120,15 +122,15 @@ export class OpenAICompatibleProvider {
         if (!this.apiKey) {
             throw new LlmError("LLM_MODE=live but no LLM_API_KEY/OPENAI_API_KEY is configured.", { kind: "missing_credentials" });
         }
-        const strictFormat = this.isSol && schema
-            ? { type: "json_schema", json_schema: { name: schemaName, strict: true, schema: strictObjectSchema(schema) } }
+        const strictFormat = (this.isSol || this.responseFormat === "strict") && schema
+            ? strictResponseFormat(schemaName, schema)
             : null;
-        let responseFormat = this.responseFormat === "json_schema" && schema
+        let responseFormat = ["json_schema", "strict"].includes(this.responseFormat) && schema
             ? strictFormat ?? { type: "json_schema", json_schema: { name: schemaName, schema } }
             : { type: "json_object" };
-        const generation = this.isSol
+        const generation = this.generation ?? (this.isSol
             ? { reasoning_effort: "low", max_completion_tokens: 4096 }
-            : { temperature: 0, ...sampling };
+            : { temperature: 0, ...sampling });
         const started = Date.now();
         for (let attempt = 0; attempt <= this.retries; attempt += 1) {
             try {
@@ -143,8 +145,9 @@ export class OpenAICompatibleProvider {
                         model: this.model,
                         messages,
                         ...generation,
-                        response_format: responseFormat
+                        ...(this.responseFormat === "prompt" ? {} : { response_format: responseFormat })
                     }),
+                    redirect: "error",
                     signal: AbortSignal.timeout(this.timeoutMs)
                 });
                 if (!response.ok) {
@@ -165,6 +168,7 @@ export class OpenAICompatibleProvider {
                         retryable: status === 429 || status >= 500
                     });
                 }
+                this.onUsage?.(json.usage);
                 const choice = json.choices?.[0];
                 if (choice?.finish_reason === "length") {
                     throw new LlmError("LLM response reached the token limit before completion.", { kind: "invalid_json" });
@@ -193,6 +197,10 @@ export class OpenAICompatibleProvider {
         }
         throw new LlmError("LLM call failed.", { kind: "unknown" });
     }
+}
+
+export function strictResponseFormat(name, schema) {
+    return { type: "json_schema", json_schema: { name, strict: true, schema: strictObjectSchema(schema) } };
 }
 
 /**

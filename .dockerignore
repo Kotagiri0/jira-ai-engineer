@@ -1,0 +1,16 @@
+**
+!Dockerfile.worker
+!Dockerfile
+!bin/
+!bin/**
+!src/
+!src/**
+!config/
+!config/default.json
+!scenarios/
+!scenarios/**
+!fixtures/
+!fixtures/**
+!package.json
+!package-lock.json
+!.dockerignore

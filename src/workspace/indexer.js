@@ -31,12 +31,13 @@ export function tokenize(text) {
  */
 export class LexicalIndex {
     /**
-     * @param {{worktree:string, maxFiles:number, maxFileBytes:number, includeTests?:boolean}} options index options
+     * @param {{worktree:string, maxFiles?:number, maxFileBytes:number, editableRoots?:string[]}} options index options
      */
     constructor(options) {
         this.worktree = options.worktree;
         this.maxFiles = options.maxFiles ?? 4000;
         this.maxFileBytes = options.maxFileBytes ?? 200000;
+        this.editableRoots = options.editableRoots ?? [];
         this.docs = [];
         this.df = new Map();
         this.avgLength = 0;
@@ -54,6 +55,7 @@ export class LexicalIndex {
         const wanted = listed.filter(file => {
             const posix = file.split(path.sep).join("/");
             return (posix.startsWith("lib/") && /\.(?:js|mjs|cjs)$/.test(posix)) ||
+                (this.editableRoots.some(root => posix.startsWith(root)) && /\.[cm]?[jt]sx?$/.test(posix)) ||
                 (posix.startsWith("docs/src/rules/") && posix.endsWith(".md"));
         });
         for (const file of wanted.slice(0, this.maxFiles)) {
@@ -107,15 +109,16 @@ export class LexicalIndex {
             let matched = 0;
             for (const token of tokens) {
                 const tf = doc.counts.get(token) ?? 0;
+                const inPath = doc.pathTokens.has(token);
+                if (!tf && !inPath) continue;
                 const df = this.df.get(token) ?? 0;
-                if (tf === 0 && df === 0) continue;
                 const idf = Math.log(1 + (total - df + 0.5) / (df + 0.5));
                 if (tf > 0) {
                     const denominator = tf + k1 * (1 - b + b * (doc.length / (this.avgLength || 1)));
                     score += idf * ((tf * (k1 + 1)) / denominator);
                     matched += 1;
                 }
-                if (doc.pathTokens.has(token)) {
+                if (inPath) {
                     score += idf * 1.15;
                 }
             }

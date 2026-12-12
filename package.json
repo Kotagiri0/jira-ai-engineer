@@ -12,6 +12,7 @@
     "jai": "./bin/jai.js"
   },
   "scripts": {
+    "start": "node bin/jai.js panel",
     "bootstrap": "node scripts/bootstrap.mjs",
     "doctor": "node bin/jai.js doctor",
     "test": "node --test tests/*.test.js",
@@ -20,6 +21,8 @@
     "compare": "node bin/jai.js compare",
     "sie:smoke": "node bin/jai.js sie:smoke",
     "status": "node bin/jai.js status",
+    "panel": "node bin/jai.js panel",
+    "panel:open": "node bin/jai.js panel:open",
     "run:case-a": "node bin/jai.js run --scenario case-21368-prefer-arrow-callback",
     "run:case-b": "node bin/jai.js run --scenario case-21385-no-unsafe-optional-chaining",
     "run:case-c": "node bin/jai.js run --scenario case-21436-eqeqeq-typeof-autofix",
@@ -32,5 +35,9 @@
     "eslint",
     "sie",
     "superlinked"
-  ]
+  ],
+  "dependencies": {
+    "ipaddr.js": "2.5.0",
+    "ssh2": "1.17.0"
+  }
 }
