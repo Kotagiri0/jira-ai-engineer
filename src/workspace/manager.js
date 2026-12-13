@@ -58,6 +58,61 @@ export function git(cwd, args, options = {}) {
     return result;
 }
 
+// Shallow fetches for different pins still rewrite the same .git/shallow file.
+// Publish a nonempty directory atomically so only one process can fetch. A unique
+// marker lets waiters recover an abandoned lock without unlinking a new owner's.
+function withMirrorWriter(mirror, write) {
+    const lock = path.join(mirror, ".git", "jai-fetch.lock");
+    const staging = fs.mkdtempSync(lock + "-");
+    const owner = path.basename(staging);
+    const marker = path.join(staging, owner);
+    // Outlast all three fetch attempts, including waits on Git's own shallow.lock.
+    const timeout = 22 * 60_000;
+    const deadline = Date.now() + timeout;
+    const wait = new Int32Array(new SharedArrayBuffer(4));
+    try {
+        fs.writeFileSync(marker, "");
+        for (;;) {
+            try {
+                const now = new Date();
+                fs.utimesSync(marker, now, now);
+                fs.renameSync(staging, lock);
+                break;
+            } catch (error) {
+                if (!["EEXIST", "ENOTEMPTY"].includes(error.code)) throw error;
+            }
+            try {
+                const [holder] = fs.readdirSync(lock);
+                if (holder?.startsWith("jai-fetch.lock-")) {
+                    const file = path.join(lock, holder);
+                    if (Date.now() - fs.statSync(file).mtimeMs > timeout) {
+                        fs.unlinkSync(file);
+                        continue;
+                    }
+                }
+            } catch (error) {
+                if (error.code !== "ENOENT") throw error;
+            }
+            if (Date.now() >= deadline) throw new Error("Timed out waiting for the Git mirror to finish fetching.");
+            Atomics.wait(wait, 0, 0, 100);
+        }
+    } catch (error) {
+        fs.rmSync(staging, { recursive: true, force: true });
+        throw error;
+    }
+    try {
+        return write();
+    } finally {
+        fs.rmSync(path.join(lock, owner), { force: true });
+        try {
+            fs.rmdirSync(lock);
+        } catch (error) {
+            // A waiter may have already replaced the empty directory.
+            if (!["ENOENT", "ENOTEMPTY", "EEXIST"].includes(error.code)) throw error;
+        }
+    }
+}
+
 // Retry only the download, before creating any worktree or running checks.
 function fetchObjects(mirror, baseSha, repository, missing) {
     const source = missing ? ["--stdin", "origin"] : ["--depth=1", "--no-filter", "origin", `${baseSha}:refs/jai/pins/${baseSha}`];
@@ -69,7 +124,7 @@ function fetchObjects(mirror, baseSha, repository, missing) {
         });
         if (result.code === 0) return;
         const target = `${baseSha} from ${repository ?? "the upstream"}`;
-        if (/cannot lock ref|shallow\.lock/i.test(result.stderr)) {
+        if (/cannot lock ref|shallow\.lock|shallow file has changed/i.test(result.stderr)) {
             // Another fetch may have installed this exact pin while we waited.
             const deadline = Date.now() + 180000;
             while (fs.existsSync(path.join(mirror, ".git", "shallow.lock")) && Date.now() < deadline) {
@@ -127,14 +182,18 @@ export function ensureMirror(config, baseSha) {
             throw new Error(`The cached mirror does not match ${repository}. Check the worker's JAI_MIRROR_PATH.`);
         }
     }
-    const check = git(mirror, ["cat-file", "-e", `${baseSha}^{commit}`], { allowFailure: true,
-        env: { ...scrubbedEnv(), GIT_NO_LAZY_FETCH: "1" } });
-    if (check.code !== 0) fetchObjects(mirror, baseSha, repository);
+    const hasCommit = () => git(mirror, ["cat-file", "-e", `${baseSha}^{commit}`], { allowFailure: true,
+        env: { ...scrubbedEnv(), GIT_NO_LAZY_FETCH: "1" } }).code === 0;
+    if (!hasCommit()) withMirrorWriter(mirror, () => {
+        if (!hasCommit()) fetchObjects(mirror, baseSha, repository);
+    });
     // Older workers used --filter=blob:none. Only inspect the pinned tree, never its history.
     if (git(mirror, ["config", "--get", "--bool", "remote.origin.promisor"], { allowFailure: true }).stdout.trim() === "true") {
-        const objects = git(mirror, ["rev-list", "--objects", "--no-object-names", "--missing=print", `${baseSha}^{tree}`]);
-        const missing = objects.stdout.split("\n").filter(line => line.startsWith("?")).map(line => line.slice(1));
-        if (missing.length) fetchObjects(mirror, baseSha, repository, missing);
+        withMirrorWriter(mirror, () => {
+            const objects = git(mirror, ["rev-list", "--objects", "--no-object-names", "--missing=print", `${baseSha}^{tree}`]);
+            const missing = objects.stdout.split("\n").filter(line => line.startsWith("?")).map(line => line.slice(1));
+            if (missing.length) fetchObjects(mirror, baseSha, repository, missing);
+        });
     }
     const resolved = git(mirror, ["rev-parse", "--verify", `${baseSha}^{commit}`]).stdout.trim();
     if (resolved !== baseSha) {
