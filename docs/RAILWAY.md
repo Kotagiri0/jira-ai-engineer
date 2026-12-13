@@ -20,8 +20,8 @@ For repeatable worker setups, start with **Nodes → New template**. Choose the 
 
 Use a server you administer with a public IPv4 address or a hostname that resolves to public IPv4 addresses. SSH must accept password authentication for root or a user with passwordless sudo. The installer can install Docker on Debian or Ubuntu. On other Linux distributions, install and start Docker first. The server needs access to its package repositories, Docker Hub, npm, GitHub and the panel.
 
-1. Select **Nodes → Create node**. Name the node, choose **General maintenance** and **Fixture replay** for a test without model charges, then select **Save node**. For a live agent, see [Add a live OpenCode worker](#add-a-live-opencode-worker).
-2. Select **Set up with SSH**. Enter the server address, port (usually `22`) and login (usually `root`). Select **Check host key**.
+1. Select **Nodes → Create node**. Keep the suggested name or choose a unique one. Choose **General maintenance** and **Fixture replay** for a test without model charges. For a live agent, see [Add a live OpenCode worker](#add-a-live-opencode-worker).
+2. Select **SSH setup → Create & set up SSH**. Enter the server address, port (usually `22`) and login (usually `root`). Select **Check host key**.
 3. Use the hosting provider’s server console to list host key fingerprints. Confirm that one SHA256 value matches the dashboard exactly. Stop if none match.
 
    ```sh
@@ -36,9 +36,9 @@ If the host key check expires after five minutes, select **Change server or rech
 ## Enroll a worker manually without model charges
 
 1. On the worker machine, extract the worker bundle or use a checkout containing `Dockerfile.worker` and `src/fleet/`. Open a terminal in the folder containing `package.json`.
-2. In **Nodes → Create node**, give it a unique name. Pick **General maintenance** and **Fixture replay**. Choose **Save node → Generate enrollment**.
+2. In **Nodes → Create node**, give it a unique name. Pick **General maintenance** and **Fixture replay**. Choose **Local command → Create & get command** or **Docker Compose → Create & get Compose file**.
 3. Pick one startup method. The enrollment code is single-use and expires after 30 minutes. Keep the command and Compose file private.
-   - **Local worker** requires Git, npm and Node.js 22.13+ or 24. Click **Copy command** under **Local worker**, paste it into that terminal and leave the process running.
+   - **Local command** requires Git, npm and Node.js 22.13+ or 24. Click **Copy command**, paste it into that terminal and leave the process running.
    - **Docker Compose** requires Docker with Compose. Click **Download compose.worker.yml**, put the file beside `Dockerfile.worker` and run `docker compose -f compose.worker.yml up -d --build`.
 4. Wait for **Online** in **Nodes**. Open **Tickets → Run demo**, choose **Fixture replay**, select **eqeqeq** and start the run. The first checkout and dependency installation can take several minutes. If several fixture workers are online, **Details** shows which one took the job.
 
@@ -47,7 +47,7 @@ If the host key check expires after five minutes, select **Change server or rech
 1. Go to **Accounts → Add account**. Pick **OpenRouter**, choose a model with structured output and enter a monthly spending cap. You can also reuse an existing account.
 2. For a key held on the worker, check **Use OPENROUTER_API_KEY on each worker** and set that variable in the environment where you start the worker. Each machine needs its own access to the key. Alternatively, enter an API key in the panel for delivery to assigned workers.
 3. Create a node as above, choose **OpenCode**, and select the account. For local startup, install OpenCode and verify `opencode --version` in the same terminal. SSH and Compose builds install it automatically.
-4. Choose **Set up with SSH** or **Generate enrollment**. For SSH setup with a worker-held key, first put the raw OpenRouter key in `/etc/jai/openrouter.key` on that server, readable only by root. A panel-managed account needs no key file on the server. Once online, use **Manage → Try demo** to target that node.
+4. Choose **SSH setup**, **Docker Compose** or **Local command**. For SSH setup with a worker-held key, first put the raw OpenRouter key in `/etc/jai/openrouter.key` on that server, readable only by root. A panel-managed account needs no key file on the server. Once online, use **Manage → Try demo** to target that node.
 
 ## Keep a worker available
 
@@ -65,3 +65,11 @@ Docker workers keep their dependency cache in the workspace volume when moving i
 ## Dashboard service settings
 
 The root Dockerfile runs the panel. Use a single replica, a persistent volume mounted at `/data`, and the health check path `/health`. Configure `PORT` and `JAI_PORT` to the same port, `JAI_HOST=0.0.0.0`, `JAI_RUNTIME_ROOT=/data`, and `JAI_PANEL_URL` to the exact public HTTPS origin. Set separate random `JAI_ADMIN_TOKEN` and `JAI_VAULT_KEY` values. Keep the vault key stable and back it up separately from the volume.
+
+## Manual panel deployment
+
+1. Configure the dashboard service above. To keep releases manual, disable any separate automatic deploy on push for this service.
+2. In GitHub, create the `production` environment and restrict deployments to `main`. Store the Railway project token as the environment secret `RAILWAY_TOKEN`. Set environment variables `RAILWAY_PROJECT_ID`, `RAILWAY_SERVICE_ID`, `RAILWAY_ENVIRONMENT_ID` and `JAI_PANEL_URL` (HTTPS origin with no port, path or trailing slash). Keep admin credentials and the vault key on Railway.
+3. In **Actions → CI → Run workflow**, select `main` and enable **Deploy the tested main revision to Railway**. Leave it unchecked for a test-only run.
+
+The deploy job waits for both Node.js versions and the container checks. It uploads the panel files from that exact Git commit and checks that `/health` returns `ok` and the matching 40-character `revision`. A timeout marks the job failed. Inspect the Railway deployment before retrying or rolling back. Existing worker containers require a separate update.

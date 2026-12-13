@@ -8,4 +8,6 @@ COPY bin ./bin
 COPY src ./src
 COPY config/default.json ./config/default.json
 COPY scenarios ./scenarios
+ARG JAI_REVISION
+ENV JAI_REVISION=$JAI_REVISION
 CMD ["node", "bin/jai.js", "panel"]

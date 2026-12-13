@@ -10,10 +10,42 @@ The fleet panel manages worker profiles, provider credentials, node-scoped secre
 Install the panel dependencies once with `npm ci --ignore-scripts --omit=optional`.
 
 1. Run `npm run panel` and then `npm run panel:open` in another terminal. The local browser link works once and expires in 30 seconds. To open a specific job, use `npm run panel:open -- --run JOB_ID`. You can also sign in manually with the token in `var/fleet/admin-token` or the configured `JAI_ADMIN_TOKEN`.
-2. In **Nodes**, pick a template, choose **Fixture replay**, and save the node.
-3. Generate an enrollment. Run the **Local worker** command in the same checkout. The worker saves its credential under `var/worker`. You can restart it with `JAI_PANEL_URL` and `JAI_NODE_ID` after the first enrollment. Live workers also need `JAI_NODE_LIVE=1`.
+2. Open **Nodes → Create node**. Use the suggested name or enter a unique one. Pick a template and leave **Fixture replay** selected for a demo without model charges. Expand **Runtime tools** to customize the selection.
+3. Choose **Local command → Create & get command**. Copy the command and run it in the same checkout. Leave the terminal open. The panel switches to the worker details when it connects. The worker saves its credential under `var/worker`. You can restart it with `JAI_PANEL_URL` and `JAI_NODE_ID` after the first enrollment. Live workers also need `JAI_NODE_LIVE=1`.
 4. When the node is online, go to **Tickets** and submit a fixture. For example, choose the `eqeqeq` scenario. The first run downloads the pinned ESLint revision and installs its dependencies.
 5. Open **Details** on the verified job to review checks and download the draft PR body and patch. The guardrail fixture demonstrates a blocked job.
+
+## Multiple workers
+
+Select **Add another node** to reuse the template with a fresh name. **Connect later → Save node** saves a profile without issuing a code. Resume from **Nodes → Set up**. When the selected agent supports both **Local command** and **Docker Compose**, switching methods on the connection screen reuses the same single-use code. Connect one worker per code.
+
+Create a separate node and enrollment for each machine. Use unique names and keep the credentials and data volumes separate. Open **Nodes → Dispatch** to see the waiting queue, routing mode and up to four workers per page. Select a worker to see its platform and missing tools. Animations follow the system reduced-motion setting.
+
+- Workers poll every three seconds while idle. Updated workers report commands available on their PATH. The panel intersects those results with each configured profile. This checks for executables only. Older workers rely on their configured tool list.
+- Submit a fixture even before connecting a worker. Tickets waiting for capacity start automatically when a compatible worker polls. This includes queued live Jira work, which can incur charges. Cancel unwanted tickets before bringing workers online.
+- The panel favors idle workers, lighter queues and less recent claims among equivalent matches. A paused or unavailable worker can lose automatically assigned queued work to a compatible peer. Recovery uses local profile rules without another Jev request. Manual assignments stay pinned and ambiguous matches require review.
+- A running worker renews a 90-second lease. After expiry or revocation, an automatic fixture without PR publication can restart under the same ticket ID, up to three attempts total. Open **Tickets → Details → Worker history** to inspect interruptions. The panel rejects results from stale claims. A lost live run, pinned run or publication run stops for manual review. Verify any missing charge before retrying.
+- Re-enrolling a revoked worker with an existing volume rotates its credential. Update the worker image before re-enrolling. A restart of the panel requires workers to report their presence again. If the runtime already contains a standalone Fleet state with a providers list, this panel saves its own data in `fleet/panel-state.json` alongside it.
+
+## Testing the fleet
+
+Run these checks from the repository root after installing dependencies. Tests use disposable panel state and fixture workers. The first verification needs network access to GitHub and npm.
+
+| Command | Coverage |
+| --- | --- |
+| `npm test` | Routing, lease expiry, provider key rotation, spending limits and API checks |
+| `npm run fleet:web` | Chrome with simulated worker requests, node setup and enrollment, six viewport widths, motion preferences, patch review and SWE-bench reports. Set `FLEET_SHOTS` to an output directory for PNGs. |
+| `LLM_MODE=fixture SIE_ENABLED=0 GITHUB_MODE=local npm run verify` | Three ESLint fixes and a blocked policy violation |
+| `npm run fleet:pair` | Two local CLI workers run in parallel, then one takes over the interrupted ticket |
+| `npm run fleet:pair -- --nano` | Same test through `ssh nano` with reverse forwarding. Requires the FriendlyWrt Alpine installation under `/opt/deepseek-harness/alpine`, bubblewrap, user `jai` and its populated ESLint mirror and dependency cache. |
+
+For the Docker Compose check, build both images first. The script runs the generated worker projects on the panel container's loopback, re-enrolls one with its existing volume and removes the test containers and volumes.
+
+```sh
+docker build --build-arg JAI_REVISION="$(git rev-parse HEAD)" -t fleet-panel:check .
+docker build -f Dockerfile.worker -t fleet-worker:check .
+npm run fleet:images
+```
 
 ## Find a worker
 
@@ -106,7 +138,7 @@ To queue new issues automatically, register a [secure Jira Cloud admin webhook](
 
 The panel verifies the signature, refetches the issue from Jira, and deduplicates repeat deliveries by issue key. Choose the [source repository](#source-repository) in **Tickets** and configure the edit policy in `config/default.json` or a read-only mount at `/app/config/local.json` on each worker. Use a trusted scenario whose pinned revision and checks match the Jira ticket. Tickets cannot choose a repository or supply shell commands.
 
-Under **Routing**, configure Jev with an enabled OpenRouter account or set `OPENROUTER_API_KEY` in the panel environment. The default model is `~typesafe/jev-latest`. Use `JEV_MODEL` to change the environment default. If you previously stored a direct TypeSafe key, select an OpenRouter account in the panel. When multiple eligible nodes are available, the panel asks Jev to rank them through the [OpenRouter Decisions API](https://openrouter.ai/blog/tutorials/how-to-use-jev/). Eligibility considers worker liveness, pause state, required tools, provider account status, and spending limits. A low-confidence choice stays in the queue for manual assignment. Template rules cover the missing-key and connection-error paths. If no node is ready, use **Auto-route** again when a worker connects.
+Under **Routing**, configure Jev with an enabled OpenRouter account or set `OPENROUTER_API_KEY` in the panel environment. The default model is `~typesafe/jev-latest`. Use `JEV_MODEL` to change the environment default. If you previously stored a direct TypeSafe key, select an OpenRouter account in the panel. When multiple eligible nodes are available, the panel asks Jev to rank them through the [OpenRouter Decisions API](https://openrouter.ai/blog/tutorials/how-to-use-jev/). Eligibility considers worker liveness, pause state, required tools, provider account status, and spending limits. A low-confidence choice stays in the queue for manual assignment. Template rules cover the missing-key and connection-error paths. If no node is eligible, the ticket waits for a compatible worker to poll. Use **Auto-route** to explicitly request a new routing decision.
 
 ## Credentials, accounts, and spending
 
@@ -116,6 +148,6 @@ The panel encrypts provider keys and secrets on disk. Set `JAI_VAULT_KEY` to a s
 
 In **Accounts**, choose **OpenRouter**, add the API key, then select **Browse models** to find a default. The browser lists models with text input and output, their context windows, capabilities, and per-million-token prices. You can also paste an OpenRouter model ID. In **Nodes**, choose **OpenCode** or **OpenRouter API** and assign that account. The same key works across multiple nodes, each with its own optional model override. To run OpenCode locally, install the `opencode` CLI and use the panel's generated local worker command. The direct API runner requires Node.js and Git.
 
-The accounts page shows the current UTC month's worker-reported usage. OpenCode estimates costs with catalog rates, Claude Code supplies CLI costs, and the direct runner reads costs from OpenRouter. Codex uses the configured input and output token rates. Account rates can also estimate OpenRouter job cost when the provider omits it and the job used the account default model. A capped account runs one job at a time. Additional jobs may queue, but the panel pauses new claims when the cap is reached or a previous charge is missing. In **Accounts**, choose **Review missing cost** to enter a charge from the provider's billing history. Recording the charge can release queued jobs. A running job can cross the cap. The panel does not sync subscription balances, provider invoices, or Jev and SIE usage.
+The accounts page shows the current UTC month's worker-reported usage. OpenCode estimates costs with catalog rates, Claude Code supplies CLI costs, and the direct runner reads costs from OpenRouter. Codex uses the configured input and output token rates. Account rates can also estimate OpenRouter job cost when the provider omits it and the job used the account default model. For multi-call runs, the panel uses the reported total only if every call provided a cost. Estimates require complete token counts. Changing a panel-managed key applies to future claims and retains the account’s spending history. A capped account runs one job at a time. Additional jobs may queue, but the panel pauses new claims when the cap is reached or a previous charge is missing. In **Accounts**, choose **Review missing cost** to enter a charge from the provider's billing history. Recording the charge can release queued jobs. A running job can cross the cap. The panel does not sync subscription balances, provider invoices, or Jev and SIE usage.
 
 Live CLIs generate plan and patch proposals. JAI validates and applies changes and runs the pinned checks. Workers are trusted infrastructure for their assigned keys and ticket data. Treat each node and its volume as a separate credential boundary. Verified runs produce reviewable draft artifacts. Publishing real Jira changes remains a separate human step.

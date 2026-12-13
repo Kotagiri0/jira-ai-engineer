@@ -3,7 +3,7 @@ import { matchingKeywords } from "./keywords.js";
 const app = document.querySelector("#app");
 const notice = document.querySelector("#notification");
 const icons = {
-    fleet: "server",
+    fleet: "server", bench: "activity",
     jobs: "list-todo",
     account: "credit-card",
     key: "key-round",
@@ -20,6 +20,7 @@ const icons = {
 const pages = {
     fleet: ["Node fleet", "Nodes"],
     jobs: ["Ticket queue", "Tickets"],
+    bench: ["SWE-bench", "Bench", "Review the last 20 imported reports. Imports never change ticket or publication status."],
     account: ["Provider accounts", "Accounts", "Manage credentials and track usage for the current month."],
     key: ["Shared secrets", "Secrets", "Choose which workers receive each secret when they claim a job."],
     route: ["Routing", "Routing", "Choose how tickets reach eligible workers."]
@@ -56,7 +57,7 @@ const button = (label, action, id = "", kind = "", symbol = "") =>
     `<button type="button" class="${kind}" data-action="${action}" data-id="${h(id)}">${symbol ? icon(symbol) : ""}${h(label)}</button>`;
 const status = (label, tone = "") => `<span class="status ${tone}">${h(label)}</span>`;
 const option = (value, label, selected) => `<option value="${h(value)}"${value === selected ? " selected" : ""}>${h(label)}</option>`;
-const dollars = value => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 4 }).format(value);
+const dollars = value => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 6 }).format(value);
 const byId = (list, id) => list.find(item => item.id === id);
 const post = (url, body = {}) => api(url, body);
 
@@ -91,8 +92,10 @@ function notify(message, error = false) {
 function showLogin(message = "Sign in with the admin token for this panel.") {
     sessionVersion++;
     state = null;
+    benchmarks = undefined;
     page = null;
     editor = null;
+    mapPage = 0;
     jobQuery = nodeQuery = "";
     jobFilter = nodeFilter = "all";
     document.title = "Sign in · Jira AI Engineer";
@@ -126,6 +129,7 @@ function showPage() {
     const [title, , intro] = pages[page];
     document.title = `${title} · Jira AI Engineer`;
     const actions = {
+        bench: `<div class="actions"><input id="bench-file" type="file" accept=".json" hidden>${button("Import report", "bench-import", "", "primary", "plus")}</div>`,
         fleet: `<div class="actions">${button("Run demo", "demo", "", "", "play")}${button("Create node", "new-node", "", "primary", "plus")}</div>`,
         jobs: `<div class="actions">${button("Submit ticket", "new-job", "", "", "plus")}${button("Run demo", "demo", "", "primary", "play")}</div>`,
         account: button("Add account", "new-account", "", "primary", "plus"),
@@ -145,6 +149,7 @@ function showPage() {
             <div id="view"></div>
         </main>`;
     paint();
+    if (page === "bench") loadBenchmarks();
     if (selectedJob()) jobDetails(selectedJob(), false);
     if (location.hash === "#jobs/demo") demoForm();
 }
@@ -172,7 +177,8 @@ function nodeStatus(node) {
     return node.waitingFor ? "waiting" : "ready";
 }
 const nodeState = node => status(...nodeLabels[nodeStatus(node)]);
-const jobState = job => status(...(labels[job.status] ?? [job.status]));
+const jobState = job => job.status === "unassigned" && job.routing?.method === "waiting"
+    ? status("Waiting for worker", "wait") : status(...(labels[job.status] ?? [job.status]));
 const jobSource = job => job.demo ? "Fixture replay" : job.liveSample ? "Live sample" : "Jira Cloud";
 const repositoryLink = repository => repository
     ? `<a href="https://github.com/${h(repository)}" target="_blank" rel="noopener noreferrer">${h(repository)}</a>`
@@ -222,9 +228,9 @@ function workerRows() {
             <th scope="col">Runtime tools</th><th scope="col">Latest run</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>${matches.map(node => {
             const account = byId(accounts, node.accountId);
-            const job = activeRun(node) ?? state.jobs.find(job => job.nodeId === node.id);
+            const job = activeRun(node) ?? state.jobs.find(job => job.nodeId === node.id || job.interruptions?.some(entry => entry.nodeId === node.id));
             const latest = job ? `<a class="last-run" href="#jobs/${job.id}" title="${stamp(job.createdAt)}">
-                <code>${h(job.ticket.key)}</code><small>${h(job.status === "running" ? job.progress?.at(-1)?.title ?? "Starting" : labels[job.status]?.[0])}</small>
+                <code>${h(job.ticket.key)}</code><small>${h(job.nodeId !== node.id ? "Interrupted" : job.status === "running" ? job.progress?.at(-1)?.title ?? "Starting" : labels[job.status]?.[0])}</small>
             </a>` : '<span class="muted">No runs yet</span>';
             const useSetup = !node.paired && !node.setup?.running;
             const help = node.setup?.running || (!node.paired && node.setup?.failed) ? node.setup.message
@@ -237,7 +243,9 @@ function workerRows() {
                 </div></th>
                 <td class="worker-state">${nodeState(node)}${help ? `<small class="worker-help">${h(help)}</small>` : ""}</td>
                 <td class="worker-agent">${h(agentNames[node.agent])}${model ? `<small>${h(model)}</small>` : ""}</td>
-                <td class="worker-tools"><div>${node.tools.map(tool => `<span>${h(toolNames[tool])}</span>`).join("")}</div></td>
+                <td class="worker-tools"><div>${node.tools.map(tool =>
+                    node.availableTools && !node.availableTools.includes(tool)
+                        ? `<span class="missing-tool">${h(toolNames[tool])} missing</span>` : `<span>${h(toolNames[tool])}</span>`).join("")}</div></td>
                 <td class="worker-run">${latest}</td>
                 <td class="worker-action">${button(useSetup ? "Set up" : "Manage", "manage-node", node.id, "compact")}</td>
             </tr>`;
@@ -265,6 +273,48 @@ function recentRuns() {
         button("Run demo", "demo", "", "", "play")), `<a class="more" href="#jobs">All tickets ${icon("next")}</a>`);
 }
 
+let mapPage = 0;
+const supports = (node, job) => job.tools.every(tool => (node.availableTools ?? node.tools).includes(tool));
+const platformName = node => node.platform?.replace("darwin", "macOS").replace("linux", "Linux").replace("win32", "Windows");
+
+// Keep endpoints in registration order. A heartbeat must never move a button under the pointer.
+function topology(nodes) {
+    if (!nodes.length) return "";
+    const pages = Math.ceil(nodes.length / 4);
+    mapPage = Math.min(mapPage, pages - 1);
+    const group = nodes.slice(mapPage * 4, mapPage * 4 + 4);
+    const jobs = state.jobs.filter(job => ["queued", "unassigned"].includes(job.status));
+    const review = jobs.filter(job => job.routing?.method === "review").length;
+    const paging = pages > 1 ? `<div class="map-pages">
+        ${button("Previous", "map-back", "", "compact flat", "back")}
+        <span>${mapPage + 1} / ${pages}</span>
+        ${button("Next", "map-next", "", "compact flat", "next")}</div>` : "";
+    const links = group.map((node, i) => {
+        const y = (i + .5) * 100 / group.length;
+        const path = `M0 50 C52 50 42 ${y} 100 ${y}`;
+        return `<path class="${nodeStatus(node)}" d="${path}"/>`;
+    }).join("");
+    return `<section class="network surface" aria-label="Live dispatch">
+        <div class="map-caption"><h2>${icon("route")} Dispatch</h2>${paging}</div>
+        <div class="map-grid">
+            <a class="map-queue" href="#jobs"><span>Waiting tickets</span><strong>${jobs.length}</strong>
+                <small>${review ? review + " need review" : jobs.length ? "View queue" : "Queue clear"} ${icon("next")}</small></a>
+            <div class="map-trunk${jobs.length ? " flowing" : ""}"></div>
+            <a class="hub" href="#route" aria-label="View routing settings">
+                <span>${mark}</span><b>${state.jevConfigured ? "Jev" : "Rules"}</b></a>
+            <div class="wire-box"><svg class="wires" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${links}</svg></div>
+            <div class="endpoints">${group.map(node => {
+                const run = activeRun(node);
+                const queued = jobs.filter(job => job.nodeId === node.id).length;
+                const description = run ? run.ticket.key + " · " + (run.progress?.at(-1)?.title ?? "Starting")
+                    : queued ? queued + " queued" : platformName(node) ?? nodeProfile(node).name;
+                return `<button class="endpoint ${nodeStatus(node)}" data-action="manage-node" data-id="${node.id}" title="${h(node.name)}">
+                    ${icon("fleet")}<b>${h(node.name)}</b><small>${h(description)}</small>${nodeState(node)}</button>`;
+            }).join("")}</div>
+        </div></section>`;
+}
+
+
 function fleetView() {
     const { nodes, openJobs, accounts } = state;
     const ready = nodes.filter(node => nodeStatus(node) === "ready").length;
@@ -282,6 +332,7 @@ function fleetView() {
         <a href="#jobs">${icon("jobs")}<b>${openJobs}</b> open ${openJobs === 1 ? "ticket" : "tickets"}</a>
         <a href="#account">${icon("account")}<b>${spend}</b> this month</a>
     </div>
+    ${topology(nodes)}
     <section class="surface fleet-panel">
         <div class="section-head"><h2>Worker nodes</h2>${filter}</div>
         <div id="worker-rows">${nodes.length ? workerRows()
@@ -362,6 +413,7 @@ function routeView() {
         row("Jev via OpenRouter", state.classifier ? h(state.classifier.model) : state.jevConfigured ? "Using the OpenRouter environment key" : "Select an OpenRouter account to enable model routing.",
             state.jevConfigured ? status("Configured", "good") : status("Optional")),
         row("Template rules", "When Jev is unavailable, the most matching custom keywords win. Ties favor the least busy eligible worker. With no matches, the built-in rules apply.", '<a href="#fleet">Node templates</a>'),
+        row("Worker recovery", "Waiting tickets start on the next compatible poll. Interrupted automatic fixtures can run up to three times. Live and manually pinned runs require review after interruption.", '<a href="#jobs">View history</a>'),
         row("Manual routing", "Review undecided tickets and assign an eligible worker from the ticket queue.", `<a class="button" href="#jobs">Open queue</a>`)
     ]));
 }
@@ -375,10 +427,92 @@ function matchingControl(view, control) {
         el.dataset.action === control.dataset.action && el.dataset.id === control.dataset.id);
 }
 
+let benchmarks;
+const benchKinds = { gold: "Gold control", predictions: "Predictions", fixture: "Fixture replay", live: "Live draft" };
+const benchTitle = item => item.dataset === "lite" ? "SWE-bench Lite" : "Fleet ESLint";
+const benchTone = { resolved: "good", error: "bad", unresolved: "wait", empty: "" };
+
+async function loadBenchmarks() {
+    const current = sessionVersion;
+    try {
+        const reports = await api("/api/benchmarks");
+        if (sessionVersion !== current) return;
+        benchmarks = reports;
+        if (page === "bench") paint();
+    } catch (error) {
+        notify(error.message, true);
+    }
+}
+
+app.addEventListener("change", async event => {
+    if (event.target.id !== "bench-file") return;
+    const file = event.target.files[0];
+    if (!file) return;
+    try {
+        if (file.size > 256 * 1024) throw Error("Choose a fleet.json summary up to 256 KB.");
+        const { id } = await post("/api/benchmarks", JSON.parse(await file.text()));
+        await loadBenchmarks();
+        if (page === "bench") location.hash = "#bench/" + id;
+    } catch (error) {
+        notify(error instanceof SyntaxError ? "Choose a valid fleet.json summary." : error.message, true);
+    } finally { event.target.value = ""; }
+});
+
+function benchView() {
+    const guide = `<div class="bench-guide">
+        <h2>Run a benchmark</h2>
+        <p>Use a separate Docker host with uv. Import only the generated <code>fleet.json</code> summary.</p>
+        <pre>npm run swebench -- --gold sympy__sympy-20590</pre>
+        <pre>npm run swebench -- --predictions predictions.jsonl</pre>
+        <pre>npm run swebench -- --run path/to/export.json</pre>
+        <p>Export a verified ESLint draft from Tickets. Custom tasks and gold controls stay separate from model scores.</p></div>`;
+    if (!benchmarks) return '<p class="muted">Loading benchmark history…</p>';
+    if (!benchmarks.length) return `<section class="surface">${guide}</section>`;
+    const selected = byId(benchmarks, location.hash.split("/")[1]) ?? benchmarks[0];
+    const { rows, created, kind, harness, model } = selected;
+    const count = key => rows.filter(item => item.outcome === key).length;
+    const resolved = count("resolved");
+    const ratio = group => {
+        const values = rows.map(r => r[group]).filter(Boolean);
+        const sum = index => values.reduce((n, pair) => n + pair[index], 0);
+        return sum(1) ? sum(0) + " / " + sum(1) : "—";
+    };
+    const metric = (label, value) => `<div><span>${label}</span><strong>${value}</strong></div>`;
+    const score = Math.round(resolved / rows.length * 1000) / 10;
+    const result = rows.map(item => {
+        const stats = group => item[group]?.[1] ? item[group].join("/") : "—";
+        const detail = item.infra ? " · Infrastructure" : item.ambiguous ? " · Ambiguous failure" : "";
+        const job = item.sourceRun && state.jobs.find(j => j.result?.runId === item.sourceRun && j.result?.patchDigest === item.sha
+            && j.result?.baseSha === item.base && "jai__" + j.scenarioId === item.instance);
+        return row(h(item.instance) + (job ? ` · <a href="#jobs/${job.id}">View ticket</a>` : ""),
+            `Fail → pass ${stats("FAIL_TO_PASS")} · Pass → pass ${stats("PASS_TO_PASS")}${detail}<br>
+            <code>Base ${h(item.base.slice(0, 10))} · Patch ${h(item.sha.slice(0, 12))}</code>`, status(item.outcome, benchTone[item.outcome]));
+    });
+    return `<div class="bench-layout"><div>
+        ${surface(benchTitle(selected), `<div class="bench-score">
+            <p>${h(model)} · Harness ${h(harness)} · ${stamp(created)}</p>
+            <div class="bench-metrics">
+                ${metric("Resolved", resolved + " / " + rows.length)}
+                ${metric("Fail → pass", ratio("FAIL_TO_PASS"))}
+                ${metric("Pass → pass", ratio("PASS_TO_PASS"))}
+                ${metric("Errors / empty", count("error") + " / " + count("empty"))}
+            </div>
+            <progress aria-label="Resolution rate" max="100" value="${score}"></progress>
+            <p>${score}% of submitted instances resolved. Test totals use reported checks only.</p>
+        </div>`, status(benchKinds[kind], kind === "gold" ? "wait" : "live"))}
+        ${surface("Instances", list(result))}</div>
+        <aside>${surface("Imported runs", `<div class="bench-history">${benchmarks.map(item =>
+            `<a href="#bench/${item.id}" ${item.id === selected.id ? 'aria-current="true"' : ""}>
+            <strong>${benchTitle(item)} · ${benchKinds[item.kind]}</strong>
+            <span>${h(item.rows.length === 1 ? item.rows[0].instance : item.rows.length + " instances")}</span>
+            <span>${h(item.model)} · ${stamp(item.created)} · ${item.id.slice(4, 10)}</span></a>`).join("")}</div>`)}
+        <section class="surface">${guide}</section></aside></div>`;
+}
+
 function paint() {
     const view = document.querySelector("#view");
     if (!view) return;
-    const next = ({ fleet: fleetView, jobs: jobsView, account: accountView, key: secretView, route: routeView })[page]();
+    const next = ({ fleet: fleetView, bench: benchView, jobs: jobsView, account: accountView, key: secretView, route: routeView })[page]();
     if (rendered === next) return;
     const active = document.activeElement;
     const focus = view.contains(active) ? active : null;
@@ -439,13 +573,77 @@ function applyDefaults(form, profile) {
 }
 
 function nodeForm(template = "general") {
-    showEditor("Create a node", "Start from a template and choose the tools to install.", form("node", `
-        <div class="form-grid">${field("Node name", "name", "", 'required maxlength="64" placeholder="e.g. web-worker-01"')}
-        ${select("Template", "template", Object.entries(state.templates).map(([id, item]) => [id, item.name]), template)}</div>
-        <p id="template-description" class="field-help"></p>
-        ${agentPicker()}${toolPicker()}`,
-    "Save node"), "node");
-    applyDefaults(document.querySelector("#editor form"), state.templates[template]);
+    const profiles = Object.entries(state.templates);
+    const templates = profiles.length > 6
+        ? select("Template", "template", profiles.map(([id, item]) => [id, item.name]), template)
+        : `<fieldset class="node-templates"><legend>Template</legend><div>${profiles.map(([id, profile]) =>
+            `<label class="setup-choice"><input type="radio" name="template" value="${h(id)}"${id === template ? " checked" : ""}>
+                ${icon(profile.custom ? "fleet" : id)}<span>${h(profile.name)}</span></label>`).join("")}</div></fieldset>`;
+    const method = (id, name, help, symbol) => `<label class="setup-choice">
+        <input type="radio" name="connection" value="${id}" aria-label="${name}">
+        ${icon(symbol)}<span>${name}<small>${help}</small></span></label>`;
+    showEditor("Create a node", "", `
+        <form data-form="node" class="node-setup">
+            <div class="builder-fields">
+                <div>${field("Node name", "name", "", 'required maxlength="64" autocomplete="off" spellcheck="false" aria-describedby="name-error"')}
+                    <p class="form-error" id="name-error" role="alert" hidden></p></div>
+                <div>${templates}<p id="template-description" class="field-help"></p></div>
+                ${agentPicker()}
+                <p id="agent-hint" class="field-help"></p>
+                <details class="node-tools"><summary>Runtime tools <span id="tool-summary"></span></summary>
+                    ${toolPicker()}</details>
+            </div>
+            <div class="connect-options">
+                <fieldset><legend>How will you connect?</legend>
+                    ${state.sshEnabled ? method("ssh", "SSH setup", "Install on a public Linux server.", "key") : ""}
+                    ${method("local", "Local command", state.sshEnabled ? "Run from a checkout on the worker." : "Run from this checkout without Docker.", "general")}
+                    ${method("compose", "Docker Compose", state.sshEnabled ? "Download a worker configuration." : "Run in Docker on this computer.", "fleet")}
+                    ${method("later", "Connect later", "Save the node without enrolling a worker.", "clock")}
+                </fieldset>
+                <div class="form-error" role="alert" hidden></div>
+                <button class="primary" type="submit">Create node</button>
+                ${state.sshEnabled ? "" : '<p class="field-help">For remote SSH setup, open the panel over public HTTPS.</p>'}
+            </div>
+        </form>`, "node");
+    const element = document.querySelector("#editor form");
+    applyDefaults(element, state.templates[template]);
+    updateNodeForm(element);
+}
+
+const supportsLocal = agent => ["fixture", "opencode", "openrouter"].includes(agent);
+
+function updateNodeForm(form) {
+    const { name, template, agent, connection, accountId } = form.elements;
+    const names = new Set(state.nodes.map(node => node.name.toLowerCase()));
+    if (!form.dataset.renamed) {
+        const prefix = ["general", "mobile", "web"].includes(template.value) ? template.value : "worker";
+        let i = 1;
+        do { name.value = prefix + "-" + String(i++).padStart(2, "0"); } while (names.has(name.value));
+    }
+    const error = !name.value.trim() ? "Enter a node name." : names.has(name.value.trim().toLowerCase())
+        ? "This name is in use. Choose another name." : "";
+    const warning = form.querySelector("#name-error");
+    warning.hidden = !error;
+    warning.textContent = error;
+    name.setCustomValidity(error);
+    const local = form.querySelector('[name="connection"][value="local"]');
+    local.disabled = !supportsLocal(agent.value);
+    local.closest("label").hidden = local.disabled;
+    if (!connection.value || (local.checked && local.disabled)) {
+        connection.value = state.sshEnabled ? "ssh" : local.disabled ? "compose" : "local";
+    }
+    const tools = selectedTools(new FormData(form)).map(tool => state.toolNames[tool]);
+    form.querySelector("#tool-summary").textContent = ["Git", ...tools].join(", ");
+    const account = byId(state.accounts, accountId?.value);
+    const offline = agent.value === "fixture";
+    form.querySelector("#agent-hint").textContent = offline
+        ? "Replay sample fixes without an API key or model charges."
+        : (account?.workerKey ? "Provide the OpenRouter key on the worker. " : "") +
+            "Live workers can pick up queued tickets and incur charges.";
+    const submit = form.querySelector('[type="submit"]');
+    submit.textContent = { ssh: "Create & set up SSH", local: "Create & get command",
+        compose: "Create & get Compose file", later: "Save node" }[connection.value];
+    submit.disabled = Boolean(form.dataset.busy || error || (!offline && !account?.enabled));
 }
 
 function updateNodeAccount(form, profile = {}) {
@@ -464,7 +662,7 @@ function updateNodeAccount(form, profile = {}) {
     picker.innerHTML = agent === "fixture" ? "" : options.length
         ? select(building ? "Default account" : "Provider account", "accountId", options, available ? profile.accountId : "") +
             (available ? "" : '<p class="worker-help">The saved account is unavailable.</p>')
-        : '<p class="field-help">Add or enable a matching account in <a href="#account">Accounts</a> first.</p>';
+        : '<p class="field-help">Add or enable a matching account in <a href="#account" target="_blank" rel="noopener">Accounts (new tab)</a>.</p>';
     if (building && picker.querySelector("select")) picker.querySelector("select").required = false;
     form.querySelector('[type="submit"]').disabled = !building && agent !== "fixture" && !accounts.length;
 }
@@ -539,10 +737,11 @@ function manageNode(id) {
     const node = byId(state.nodes, id);
     if (!node) return;
     const candidates = state.accounts.filter(account => account.agent === accountType(node.agent));
-    showEditor(node.name, [nodeProfile(node).name, state.agentNames[node.agent], ...node.tools.map(tool => state.toolNames[tool])].join(" · "), `
+    showEditor(node.name, [nodeProfile(node).name, state.agentNames[node.agent], ...node.tools.map(tool => state.toolNames[tool]), platformName(node)].filter(Boolean).join(" · "), `
         <div class="detail-grid">
             <div id="worker-info">${workerInfo(node)}</div>
-            <div>${button("Save as template", "node-template", node.id, "", "copy")}</div>
+            <div class="actions">${button("Save as template", "node-template", node.id, "", "copy")}
+                ${button("Add another node", "new-node", node.template in state.templates ? node.template : "general", "flat", "plus")}</div>
             ${candidates.length && !node.setup?.running ? form("node-account", select("Provider account", "accountId",
                 candidates.map(account => [account.id, account.name + (account.enabled ? "" : " (disabled)")]), node.accountId) +
                 modelField(node.model, true, accountType(node.agent) === "openrouter"), "Save worker settings", id) : ""}
@@ -597,19 +796,45 @@ function sshConfirm(id, target) {
         "Install and start worker", id) + button("Change server or recheck key", "ssh-setup", id, "flat"), "ssh-install", id);
 }
 
-function pairing(data) {
+function pairing(data, method = "compose") {
     const project = `${data.agent === "fixture" ? "" : "JAI_NODE_LIVE=1 "}JAI_PANEL_URL=${data.localUrl} JAI_NODE_ID=${data.id} JAI_PAIRING_CODE=${data.code} node bin/jai.js worker`;
-    const local = ["fixture", "opencode", "openrouter"].includes(data.agent) ? `
-        <h3>Local worker</h3><p class="field-help">${data.agent === "opencode" ? "Install OpenCode on the worker and make sure opencode is on its PATH." : "Run this from the checkout to pair without Docker."}</p>
-        <pre id="worker-command">${h(project)}</pre>${button("Copy command", "copy-command")}` : "";
-    showEditor("Enroll worker", "This one-time code is valid for 30 minutes.", `
-        <div class="detail-grid">
-            ${data.workerKey ? "<p>Set <code>OPENROUTER_API_KEY</code> on this worker before starting it. The panel never receives the key.</p>" : ""}
-            <div><h3>Docker Compose</h3><p class="field-help">Save the file in a checkout of this repo on the worker host, then run <code>docker compose -f compose.worker.yml up -d --build</code>.</p>
-                <pre id="compose">${h(data.compose)}</pre>
-                <div class="actions">${button("Download compose.worker.yml", "download-compose")}</div></div>
-            <div>${local}</div>
+    const node = byId(state.nodes, data.id);
+    const local = supportsLocal(data.agent);
+    showEditor(`Connect ${node.name}`, "", `
+        <div class="detail-grid enrollment">
+            <div class="enrollment-state" role="status">${status("Waiting for worker", "live")}
+                <span>One-time code expires at ${h(new Date(data.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}</span></div>
+            ${local ? `<div class="actions" role="group" aria-label="Connection method">
+                ${button("Local command", "enroll-method", "local", "", "general")}
+                ${button("Docker Compose", "enroll-method", "compose", "", "fleet")}</div>` : ""}
+            ${data.workerKey ? "<p>Set <code>OPENROUTER_API_KEY</code> on this worker before starting it.</p>" : ""}
+            ${local ? `<section data-method="local"><h2>Start the worker</h2>
+                <p>Run this command from the project directory on ${state.sshEnabled ? "the worker" : "this computer"}. Leave the terminal open.</p>
+                ${data.agent === "opencode" ? "<p>Install OpenCode and make sure it is on the worker’s PATH.</p>" : ""}
+                <pre id="worker-command">${h(project)}</pre>
+                ${button("Copy command", "copy-command", "", "primary", "copy")}</section>` : ""}
+            <section data-method="compose"><h2>1. Download the configuration</h2>
+                <p>Save the file in the project directory on ${state.sshEnabled ? "the worker" : "this computer"}.</p>
+                ${button("Download compose.worker.yml", "download-compose", "", "primary", "download")}
+                <details><summary>Preview configuration</summary><pre id="compose">${h(data.compose)}</pre></details>
+                <h2>2. Start the worker</h2><p>Run this command in the same directory.</p>
+                <pre id="docker-command">docker compose -f compose.worker.yml up -d --build</pre>
+                ${button("Copy Docker command", "copy-command", "docker", "", "copy")}</section>
+            <p class="field-help">Keep the enrollment code private. This page updates automatically when the worker connects.</p>
+            <div class="actions">${button("Manage node", "manage-node", data.id)}
+                ${button("Add another node", "new-node", node.template in state.templates ? node.template : "general", "flat", "plus")}</div>
         </div>`, "pairing", data.id);
+    editor.expiresAt = data.expiresAt;
+    selectEnrollment(local ? method : "compose");
+}
+
+function selectEnrollment(method) {
+    for (const section of document.querySelectorAll(".enrollment [data-method]")) {
+        section.hidden = section.dataset.method !== method;
+    }
+    for (const choice of document.querySelectorAll('[data-action="enroll-method"]')) {
+        choice.setAttribute("aria-pressed", String(choice.dataset.id === method));
+    }
 }
 
 function modelField(value = "", optional = false, browse = true) {
@@ -726,6 +951,10 @@ function chooseModel(fieldset, id) {
 }
 
 app.addEventListener("input", event => {
+    if (event.target.form?.dataset.form === "node" && event.target.name === "name") {
+        event.target.form.dataset.renamed = "true";
+        updateNodeForm(event.target.form);
+    }
     if (event.target.form?.dataset.form === "template") previewTemplate(event.target.form);
     if (event.target.matches("[data-model-query]")) renderModels(event.target.closest(".model-browser"), 0);
     if (event.target.id === "node-query") {
@@ -835,8 +1064,9 @@ function updateDemo(selected) {
     const picker = form.elements.nodeId;
     const id = selected || picker.value || "fixture";
     const scenario = byId(state.scenarios, form.elements.scenarioId.value);
-    const supports = node => scenario?.tools.every(tool => node.tools.includes(tool));
-    const fixture = state.nodes.find(node => node.agent === "fixture" && !node.blocker && supports(node));
+    const compatible = node => scenario && supports(node, scenario);
+    const fixture = state.nodes.filter(node => node.agent === "fixture" && !node.blocker && compatible(node))
+        .sort((a, b) => Number(Boolean(a.waitingFor)) - Number(Boolean(b.waitingFor)))[0];
     const workers = state.nodes.filter(node => node.agent !== "fixture");
     const options = [option("fixture", "Fixture replay · No model charges", id), ...workers.map(node => {
         const agent = state.agentNames[node.agent];
@@ -849,14 +1079,15 @@ function updateDemo(selected) {
     }
     const node = id === "fixture" ? fixture : byId(workers, id);
     const account = byId(state.accounts, node?.accountId);
-    const blocked = !node ? "No matching worker is ready. Connect a worker or choose another option."
-        : node.blocker || (!supports(node) ? "This worker lacks tools required by this sample." : "");
+    const blocked = node
+        ? node.blocker || (!compatible(node) ? "This worker lacks tools required by this sample." : "")
+        : id === "fixture" ? "" : "No matching worker is ready. Connect a worker or choose another option.";
     const info = document.querySelector("#demo-info");
     const summary = `<p>${h(scenario?.title)}</p>` + (blocked
         ? `<p class="failure">${h(blocked)} <a href="#fleet">Open nodes</a></p>`
-        : `<p class="muted">${id === "fixture" ? "Uses recorded responses and runs real checks."
+        : `<p class="muted">${id === "fixture" ? (node ? "Uses recorded responses and runs real checks." : "Waiting tickets start automatically when a fixture worker connects.")
             : `Uses <strong>${h(node.model ?? account?.model)}</strong> on ${h(account?.name)}. Provider charges may apply.`}</p>
-            ${node.waitingFor ? `<p>This demo will queue behind the <a href="#jobs/${node.waitingFor}">active run</a>.</p>` : ""}`);
+            ${node?.waitingFor ? `<p>This demo will queue behind the <a href="#jobs/${node.waitingFor}">active run</a>.</p>` : ""}`);
     if (info.dataset.summary !== summary) {
         info.innerHTML = summary;
         info.dataset.summary = summary;
@@ -925,7 +1156,7 @@ function verification(job) {
 function jobRouting(job) {
     if (!["queued", "unassigned"].includes(job.status)) return "";
     const nodes = state.nodes.filter(node => !node.blocker && (node.agent === "fixture") === job.demo
-        && job.tools.every(tool => node.tools.includes(tool)));
+        && supports(node, job));
     return `<div class="routing">
         ${nodes.length ? form("assign", select("Worker node", "nodeId", nodes.map(node =>
             [node.id, node.name + (node.waitingFor ? " · Busy" : "")]), job.nodeId), "Assign node", job.id)
@@ -963,6 +1194,8 @@ function jobDetails(id, focus = true) {
     const artifacts = job.draft ? `<p class="failure" id="pr-error" role="alert" hidden></p>
         <div class="actions artifacts"><span id="pr-action"></span>${button("View patch", "view-patch", id, job.publication ? "" : "primary", "patch")}
         <a class="button" href="/api/jobs/${id}/patch">${icon("download")}Download patch</a>
+        ${job.sourceRepository === "eslint/eslint" && result?.patchDigest && result.baseSha
+            ? `<a class="button" href="/api/jobs/${id}/swebench">${icon("download")}Export for SWE-bench</a>` : ""}
         <a class="button" href="/api/jobs/${id}/draft">${icon("download")}Download draft</a>
         </div><div id="patch-preview" hidden></div>` : "";
     const cost = !job.demo && usage ? `<span>${usage.usd == null ? "Cost unavailable" : dollars(usage.usd) + (usage.source === "estimated" ? " estimated" : usage.source === "manual" ? " entered manually" : "")}
@@ -972,6 +1205,10 @@ function jobDetails(id, focus = true) {
         <p>Check this run in the provider’s billing history. Recording the charge can release queued jobs under the monthly cap.</p>
         ${form("cost", field("Provider charge (USD)", "usd", "", 'type="number" step="any" min="0" max="1000000" required'), "Record cost", id)}
         </details>` : "";
+    const transfers = job.interruptions?.length ? `<section class="handoffs"><h3>Worker history</h3>
+        ${job.interruptions.map(entry => `<p>${icon("retry")} <b>${h(byId(state.nodes, entry.nodeId)?.name)}</b>
+            <time>${stamp(entry.endedAt)}</time> ${h(entry.reason)}</p>`).join("")}
+        </section>` : "";
     const metadata = `<div class="run-meta">${jobState(job)}
         <span>${h(worker?.name ?? "No worker assigned")}</span>
         ${job.sourceRepository ? `<span class="job-repository">${icon("branch")}${repositoryLink(job.sourceRepository)}</span>` : ""}
@@ -983,7 +1220,7 @@ function jobDetails(id, focus = true) {
         ${result.branch ? `<p>Worker branch <code>${h(result.branch)}</code></p><p>Worker commit <code>${h(result.commit)}</code></p>` : ""}
         ${usage && !job.demo ? `<p>${usage.inputTokens.toLocaleString()} input tokens · ${usage.outputTokens.toLocaleString()} output tokens</p>` : ""}</details>` : "";
     showEditor(`${job.ticket.key} · ${job.ticket.title}`, `${jobSource(job)} · ${stamp(job.createdAt)}`,
-        `${metadata}${reason}${missingCost}${jobRouting(job)}${files}${artifacts}
+        `${metadata}${transfers}${reason}${missingCost}${jobRouting(job)}${files}${artifacts}
         <div class="run-columns"><section id="job-progress" aria-label="Worker activity" aria-live="polite"></section>
         ${verification(job)}</div>${details}`, "job-details", id, focus);
     editor.snapshot = jobSnapshot(job);
@@ -992,7 +1229,7 @@ function jobDetails(id, focus = true) {
 }
 
 function jobSnapshot(job) {
-    return JSON.stringify([job.status, job.nodeId, job.reason, job.usage?.usd, jobRouting(job)]);
+    return JSON.stringify([job.status, job.nodeId, job.reason, job.interruptions?.length, job.usage?.usd, jobRouting(job)]);
 }
 
 async function refresh(force = true) {
@@ -1021,6 +1258,18 @@ async function fetchDashboard() {
             badge.textContent = "Connected";
         }
         if (editor?.kind === "demo") updateDemo();
+        if (editor?.kind === "node") {
+            const form = document.querySelector('[data-form="node"]');
+            const { agent, accountId, model } = form.elements;
+            if (!form.dataset.busy && agent.value !== "fixture") {
+                const ids = state.accounts.filter(a => a.enabled && a.agent === accountType(agent.value)).map(a => a.id);
+                const shown = Array.from(accountId?.options ?? [], option => option.value).filter(Boolean);
+                if (ids.join() !== shown.join()) {
+                    updateNodeAccount(form, { accountId: accountId?.value, model: model?.value });
+                    updateNodeForm(form);
+                }
+            }
+        }
         if (editor?.kind === "manage-node") {
             const node = byId(state.nodes, editor.id);
             if (editor.installing && !node.setup?.running) manageNode(node.id);
@@ -1031,9 +1280,15 @@ async function fetchDashboard() {
                 info.dataset.last = markup;
             }
         }
-        if (editor?.kind === "pairing" && byId(state.nodes, editor.id)?.paired) {
-            manageNode(editor.id);
-            notify("Worker connected");
+        if (editor?.kind === "pairing") {
+            const node = byId(state.nodes, editor.id);
+            if (node.paired) {
+                manageNode(node.id);
+                notify("Worker connected");
+            } else if (editor.expiresAt <= Date.now()) {
+                manageNode(node.id);
+                notify("The code expired. Generate a new enrollment to connect this node.", true);
+            }
         }
         if (["job-details", "missing-job"].includes(editor?.kind)) {
             const job = byId(state.jobs, editor.id);
@@ -1098,6 +1353,7 @@ app.addEventListener("change", event => {
         applyDefaults(form, profile);
     }
     if (event.target.name === "agent") updateNodeAccount(form);
+    if (form.dataset.form === "node") updateNodeForm(form);
     if (form.dataset.form === "template") previewTemplate(form);
 });
 
@@ -1138,10 +1394,27 @@ app.addEventListener("submit", async event => {
                 return;
             }
             case "node": {
-                const created = await post("/api/nodes", { ...values, tools: selectedTools(data),
+                const { connection, ...settings } = values;
+                const created = await post("/api/nodes", { ...settings, tools: selectedTools(data),
                     templateRevision: Number(element.dataset.revision) || undefined });
                 await refresh();
-                manageNode(created.id);
+                if (!element.isConnected) return;
+                if (!byId(state.nodes, created.id)) {
+                    closeEditor();
+                    notify("Node saved. Refresh Nodes to finish setup.", true);
+                } else if (connection === "ssh") sshForm(created.id);
+                else if (connection === "later") manageNode(created.id);
+                else {
+                    try {
+                        const enrollment = await post(`/api/nodes/${created.id}/pairing`);
+                        if (element.isConnected) pairing(enrollment, connection);
+                    } catch (error) {
+                        if (element.isConnected) {
+                            manageNode(created.id);
+                            notify("Node saved. " + error.message, true);
+                        }
+                    }
+                }
                 return;
             }
             case "node-account":
@@ -1211,6 +1484,7 @@ app.addEventListener("submit", async event => {
         delete element.dataset.busy;
         submit.textContent = label;
         submit.disabled = false;
+        if (element.isConnected && element.dataset.form === "node") updateNodeForm(element);
         if (element.isConnected && element.dataset.form === "demo") updateDemo();
     }
 });
@@ -1247,6 +1521,12 @@ app.addEventListener("click", async event => {
     target.disabled = true;
     try {
         switch (action) {
+            case "bench-import": document.querySelector("#bench-file").click(); break;
+            case "map-next":
+            case "map-back":
+                mapPage = (mapPage + (action === "map-next" ? 1 : -1) + Math.ceil(state.nodes.length / 4)) % Math.ceil(state.nodes.length / 4);
+                paint();
+                break;
             case "clear-nodes":
                 nodeFilter = "all";
                 nodeQuery = "";
@@ -1348,11 +1628,24 @@ app.addEventListener("click", async event => {
             case "job-details": jobDetails(id); break;
             case "close": closeEditor(); break;
             case "download-compose": downloadCompose(); break;
-            case "copy-command":
-                await navigator.clipboard.writeText(document.querySelector("#worker-command").textContent);
-                notify("Command copied");
+            case "enroll-method": selectEnrollment(id); break;
+            case "copy-command": {
+                const command = document.querySelector(id === "docker" ? "#docker-command" : "#worker-command");
+                try {
+                    await navigator.clipboard.writeText(command.textContent);
+                    notify("Command copied");
+                } catch {
+                    window.getSelection().selectAllChildren(command);
+                    notify("Command selected. Use your device’s Copy action.");
+                }
                 break;
-            case "pairing": pairing(await post(`/api/nodes/${id}/pairing`)); break;
+            }
+            case "pairing": {
+                const current = editor;
+                const data = await post(`/api/nodes/${id}/pairing`);
+                if (editor === current) pairing(data);
+                break;
+            }
             case "delete-secret":
                 if (!window.confirm("Remove this secret from future worker jobs?")) break;
                 await post(`/api/secrets/${id}/remove`);
@@ -1361,7 +1654,7 @@ app.addEventListener("click", async event => {
                 break;
             case "pause":
             case "revoke":
-                if (action === "revoke" && !window.confirm("Revoke this worker's access? Its running job will be marked failed.")) break;
+                if (action === "revoke" && !window.confirm("Revoke this worker's access? Automatic fixture runs can move to another worker. Other active runs will fail.")) break;
                 await post(`/api/nodes/${id}/${action}`);
                 await refresh();
                 manageNode(id);

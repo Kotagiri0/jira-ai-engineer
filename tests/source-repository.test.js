@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -158,4 +160,67 @@ test("Docker workers reuse dependencies on the workspace volume after EXDEV", t 
     assert.equal(ensureDependencies(config, second).mode, "cached");
     assert.equal(fs.readlinkSync(path.join(second, "node_modules")), cache);
     assert.equal(moves.mock.callCount(), 2);
+});
+
+test("mirror fetches release the writer on failure and recover an abandoned marker", t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "jai-recover-"));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const origin = path.join(root, "origin");
+    const mirror = path.join(root, "mirror");
+    const config = { repo: { upstream_url: pathToFileURL(origin).href, mirror_path: mirror } };
+    const lock = path.join(mirror, ".git", "jai-fetch.lock");
+    git(root, ["init", "--quiet", origin]);
+    git(origin, ["-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "--allow-empty", "-m", "Base"]);
+    const sha = git(origin, ["rev-parse", "HEAD"]).stdout.trim();
+
+    assert.throws(() => ensureMirror(config, "a".repeat(40)), /Could not fetch/);
+    assert.equal(fs.existsSync(lock), false);
+    fs.mkdirSync(lock);
+    const marker = path.join(lock, "jai-fetch.lock-orphan");
+    fs.writeFileSync(marker, "");
+    fs.utimesSync(marker, 1, 1);
+    ensureMirror(config, sha);
+    assert.equal(fs.existsSync(lock), false);
+    assert.equal(git(mirror, ["rev-parse", `refs/jai/pins/${sha}`]).stdout.trim(), sha);
+});
+
+test("parallel workers can initialize the same empty mirror with one fetch per pin", async t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "jai-parallel-"));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const origin = path.join(root, "origin");
+    git(root, ["init", "--quiet", origin]);
+    git(origin, ["-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "--allow-empty", "-m", "Base"]);
+    const sha = git(origin, ["rev-parse", "HEAD"]).stdout.trim();
+    const mirror = path.join(root, "mirror");
+    const repo = { upstream_url: pathToFileURL(origin).href, mirror_path: mirror };
+    const source = new URL("../src/workspace/manager.js", import.meta.url);
+    const script = `import { ensureMirror } from ${JSON.stringify(source.href)};
+        ensureMirror({ repo: JSON.parse(process.argv[1]) }, process.argv[2]);`;
+    // Keep the first upload open while the other processes check the empty cache.
+    const upload = path.join(root, "upload");
+    fs.writeFileSync(upload, `#!/bin/sh
+echo fetch >> "$0.calls"
+sleep 0.3
+exec git-upload-pack "$@"
+`, { mode: 0o755 });
+    git(root, ["config", "--file", path.join(root, ".gitconfig"), "remote.origin.uploadpack", upload]);
+    const launch = pin => promisify(execFile)(process.execPath, ["--input-type=module", "-e", script, JSON.stringify(repo), pin],
+        { env: { ...process.env, HOME: root } });
+    const parallel = async pins => {
+        const results = await Promise.allSettled(pins.map(launch));
+        for (const result of results) if (result.status === "rejected") throw result.reason;
+    };
+    await parallel([sha, sha, sha, sha]);
+    assert.equal(fs.readFileSync(upload + ".calls", "utf8"), "fetch\n");
+    assert.equal(git(mirror, ["rev-parse", `refs/jai/pins/${sha}`]).stdout.trim(), sha);
+    assert.equal(git(mirror, ["remote"]).stdout.trim(), "origin");
+    const pins = ["Second", "Third"].map(message => {
+        git(origin, ["-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "--allow-empty", "-m", message]);
+        return git(origin, ["rev-parse", "HEAD"]).stdout.trim();
+    });
+    await parallel([...pins, ...pins]);
+    assert.equal(fs.readFileSync(upload + ".calls", "utf8"), "fetch\n".repeat(3));
+    for (const pin of [sha, ...pins]) {
+        assert.equal(git(mirror, ["rev-parse", `refs/jai/pins/${pin}^{commit}`]).stdout.trim(), pin);
+    }
 });

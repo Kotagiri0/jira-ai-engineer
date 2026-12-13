@@ -3,9 +3,9 @@ import { JiraClient, validateTicket } from "../jira/ticket.js";
 import { scanTicket } from "../policy/guard.js";
 import { listScenarios, loadScenario } from "../run.js";
 import { accountNames, accountType, agentNames, composeFor, templates, toolNames } from "./profiles.js";
-import { chooseNode, defaultJevModel } from "./routing.js";
+import { chooseNode, defaultJevModel, fallback } from "./routing.js";
 import { DemoPublisher } from "./demo-publisher.js";
-import { accountUsage, clock, digest, id, online, priceUsage, same, terminal, token } from "./state.js";
+import { accountUsage, clock, digest, id, interrupt, online, priceUsage, same, terminal, token } from "./state.js";
 
 const lease = () => Date.now() + 90_000;
 const own = (map, property) => Object.hasOwn(map, property);
@@ -107,8 +107,9 @@ function workerBlocker(data, node, job) {
     if (!node.credential) return "Choose a setup method to connect this worker.";
     if (node.paused) return "This worker is paused. Resume it in Nodes.";
     if (!online(node)) return "This worker is offline. Restart it or choose another node.";
+    if (node.availableTools && !node.availableTools.includes("node")) return "Install Git on this worker and check its PATH.";
     if (job && job.demo !== (node.agent === "fixture")) return job.demo ? "Choose a fixture worker." : "Choose a live worker.";
-    const missing = job?.tools.filter(tool => !node.tools.includes(tool));
+    const missing = job?.tools.filter(tool => !(node.availableTools ?? node.tools).includes(tool));
     if (missing?.length) return `Choose a worker with ${missing.map(tool => toolNames[tool]).join(", ")}.`;
     if (node.agent === "fixture") return null;
     if (!node.canRunLive) return "Restart the worker with JAI_NODE_LIVE=1 to run live jobs.";
@@ -229,6 +230,7 @@ export class FleetService {
                 "The template has changed. Reselect it to load the new defaults.", 409);
             const agent = body.agent ?? profile.agent ?? "fixture";
             const defaults = agent === profile.agent ? profile : {};
+            requireThat(!data.nodes.some(node => node.name.toLowerCase() === name.toLowerCase()), "Choose a unique node name.", 409);
             const node = {
                 id: id(), name, template, tools: runtimeTools(body.tools ?? profile.tools),
                 ...agentSettings(data, { agent, accountId: body.accountId ?? defaults.accountId,
@@ -251,7 +253,8 @@ export class FleetService {
                 const code = token();
                 node.pairing = { hash: digest(code), expiresAt: Date.now() + 30 * 60_000 };
                 const workerKey = Boolean(data.accounts.find(account => account.id === node.accountId)?.workerKey);
-                return { code, localUrl: panelUrl, compose: composeFor(node, workerUrl, code, workerKey), id: node.id, agent: node.agent, workerKey };
+                return { code, expiresAt: node.pairing.expiresAt, localUrl: panelUrl,
+                    compose: composeFor(node, workerUrl, code, workerKey), id: node.id, agent: node.agent, workerKey };
             }
             if (action === "pause") {
                 node.paused = !node.paused;
@@ -263,18 +266,22 @@ export class FleetService {
                 return {};
             }
             requireThat(action === "revoke", "Unknown node action.", 404);
+            if (node.credential) {
+                node.revokedCredentials ??= [];
+                node.revokedCredentials.push(node.credential);
+            }
             node.credential = null;
             node.pairing = null;
             node.lastSeen = null;
             for (const job of data.jobs.filter(item => item.nodeId === node.id)) {
                 if (job.status === "running") {
-                    job.status = "failed";
-                    job.reason = "Worker access was revoked during the job.";
-                    job.finishedAt = clock();
+                    interrupt(job, "Worker access was revoked during the job.");
                 } else if (job.status === "queued") {
                     job.status = "unassigned";
                     job.nodeId = null;
-                    job.reason = "Worker access was revoked. Route this job again.";
+                    const manual = job.routing?.method === "manual";
+                    job.routing = { method: manual ? "review" : "waiting", version: id() };
+                    job.reason = manual ? "Worker access was revoked. Choose another worker." : "Waiting for a replacement worker.";
                 }
             }
             return {};
@@ -423,8 +430,7 @@ export class FleetService {
         this.store.expire();
         const job = record(this.store.data.jobs, jobId, "Job");
         requireThat(["unassigned", "queued"].includes(job.status), "Only waiting jobs can be routed.", 409);
-        const candidates = this.store.data.nodes.filter(node => !workerBlocker(this.store.data, node, job))
-            .sort((left, right) => this.load(left.id) - this.load(right.id));
+        const candidates = this.candidates(job);
         const classifier = this.store.data.classifier;
         const routingAccount = this.classifierAccount();
         let selection;
@@ -448,14 +454,56 @@ export class FleetService {
             const available = node && !workerBlocker(data, node, current);
             current.status = available ? "queued" : "unassigned";
             current.nodeId = available ? node.id : null;
-            current.reason = !available && selection.nodeId ? "Node became unavailable. Route again." : selection.reason;
-            current.routing = { method: selection.method, confidence: selection.confidence, version: id() };
+            current.reason = !available && selection.nodeId ? "Node became unavailable. Waiting for a replacement." : selection.reason;
+            const method = !available && selection.nodeId ? "waiting" : selection.method;
+            current.routing = { method, confidence: selection.confidence, version: id() };
             return { id: current.id };
         });
     }
 
-    load(nodeId) {
-        return this.store.data.jobs.filter(job => job.nodeId === nodeId && ["queued", "running"].includes(job.status)).length;
+    candidates(job) {
+        const data = this.store.data;
+        const load = new Map();
+        for (const item of data.jobs) {
+            if (item.id !== job.id && ["queued", "running"].includes(item.status)) {
+                load.set(item.nodeId, (load.get(item.nodeId) ?? 0) + 1);
+            }
+        }
+        const previous = job.interruptions?.at(-1)?.nodeId;
+        return data.nodes.filter(node => !workerBlocker(data, node, job))
+            .map(node => ({ node, busy: Boolean(busyJob(data, node)), load: load.get(node.id) ?? 0 }))
+            .sort((a, b) => a.busy - b.busy || Number(a.node.id === previous) - Number(b.node.id === previous)
+                || a.load - b.load || (a.node.lastClaim ?? 0) - (b.node.lastClaim ?? 0))
+            .map(entry => entry.node);
+    }
+
+    // Polling is the scheduling clock. The selection and claim have no intervening await.
+    // Never call a paid classifier again during recovery or bypass a manual review.
+    nextJob(node) {
+        const data = this.store.data;
+        if (busyJob(data, node) || workerBlocker(data, node)) return;
+        for (const job of data.jobs) {
+            const waiting = job.status === "unassigned" && job.routing?.method === "waiting";
+            if (!waiting && job.status !== "queued") continue;
+            if (workerBlocker(data, node, job)) continue;
+            if (job.nodeId === node.id) return { job };
+            if (job.routing?.method === "manual" || job.routing?.method === "review") continue;
+            const target = data.nodes.find(item => item.id === job.nodeId);
+            const blocked = !target || workerBlocker(data, target, job);
+            if (!blocked && (!busyJob(data, target) || job.routing?.method === "jev")) continue;
+            const choices = this.candidates(job);
+            const selection = fallback(job.ticket, choices);
+            if (selection.nodeId === node.id) return { job, selection };
+            if (blocked && selection.method === "review") {
+                this.store.change(next => {
+                    const current = record(next.jobs, job.id, "Job");
+                    current.status = "unassigned";
+                    current.nodeId = null;
+                    current.reason = selection.reason;
+                    current.routing = { method: "review", version: id() };
+                });
+            }
+        }
     }
 
     async publishDemo(jobId) {
@@ -507,6 +555,11 @@ export class FleetService {
             if (same(node.credential, digest(credential))) return {};
             requireThat(node.pairing?.expiresAt > Date.now() && typeof body.code === "string"
                 && same(node.pairing.hash, digest(body.code)), "Enrollment code is invalid or expired.", 401);
+            requireThat(!node.revokedCredentials?.includes(digest(credential)),
+                "Use a fresh worker credential for this enrollment.", 409);
+            delete node.availableTools;
+            delete node.platform;
+            delete node.canRunLive;
             node.credential = digest(credential);
             node.pairing = null;
             node.lastSeen = Date.now();
@@ -520,17 +573,25 @@ export class FleetService {
         requireThat(credential && same(node.credential, digest(credential)), "Worker access denied.", 401);
         const now = Date.now();
         // Liveness alone can be recovered on the next poll after a panel restart.
-        node.lastSeen = now;
         if (action === "poll") {
+            node.lastSeen = now;
+            if (Array.isArray(body.tools)) {
+                node.availableTools = node.tools.filter(tool => body.tools.includes(tool));
+            }
+            if (typeof body.platform === "string") node.platform = body.platform.slice(0, 60);
             node.canRunLive = body.live === true;
             node.hasOpenRouterKey = body.hasOpenRouterKey === true;
             node.cliMissing = ["opencode", "codex", "claude"].includes(node.agent)
                 && Array.isArray(body.installed) && !body.installed.includes(node.agent);
-            if (busyJob(this.store.data, node)) return {};
-            const queued = this.store.data.jobs.find(job => job.nodeId === nodeId && job.status === "queued" && !workerBlocker(this.store.data, node, job));
-            if (!queued || (!queued.demo && body.live !== true)) return {};
+            const next = this.nextJob(node);
+            if (!next) return {};
             return this.store.change(data => {
-                const job = record(data.jobs, queued.id, "Job");
+                const job = record(data.jobs, next.job.id, "Job");
+                if (next.selection) {
+                    job.routing = { method: next.selection.method, version: id(), previousNodeId: job.nodeId };
+                    job.nodeId = node.id;
+                }
+                record(data.nodes, node.id, "Node").lastClaim = now;
                 const account = data.accounts.find(item => item.id === node.accountId);
                 const secrets = Object.fromEntries(data.secrets.filter(item => item.nodeIds.includes(nodeId))
                     .map(item => [item.name, this.store.open(item.value)]));
@@ -555,6 +616,7 @@ export class FleetService {
             requireThat(job.nodeId === nodeId && typeof body.claim === "string" && same(job.claim, body.claim), "Job claim rejected.", 409);
             if (action === "complete" && job.result) return {};
             requireThat(job.status === "running", "Job lease ended.", 409);
+            record(data.nodes, node.id, "Node").lastSeen = now;
             if (action === "renew") {
                 applyProgress(job, body.progress);
                 job.leaseUntil = lease();

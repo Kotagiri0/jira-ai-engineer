@@ -3,6 +3,7 @@ import path from "node:path";
 import { loadConfig } from "../config.js";
 import { runScenario } from "../run.js";
 import { redact } from "../util/secrets.js";
+import { addMeasurement } from "./state.js";
 import { CliProvider } from "./cli-provider.js";
 import { generationSettings, ModelCatalog } from "./model-catalog.js";
 import { OpenAICompatibleProvider } from "../llm/provider.js";
@@ -16,13 +17,7 @@ async function openRouterProvider(account) {
         model: account.model,
         response_format: entry?.structured ? "strict" : entry?.json ? "json_object" : "prompt",
         generation: generationSettings(entry),
-        onUsage: reported => {
-            if (!reported) return;
-            usage.measured = true;
-            usage.inputTokens += reported.prompt_tokens ?? 0;
-            usage.outputTokens += reported.completion_tokens ?? 0;
-            if (typeof reported.cost === "number") usage.usd = (usage.usd ?? 0) + reported.cost;
-        }
+        onUsage: reported => addMeasurement(usage, reported?.prompt_tokens, reported?.completion_tokens, reported?.cost)
     });
     provider.provider = "openrouter";
     provider.usage = usage;
@@ -49,6 +44,7 @@ process.once("message", async ({ job, agent, account, secrets }) => {
             reason: run.blocked_reason,
             summary: {
                 runId: run.run_id, stage: run.stage, branch: run.pr?.branch, commit: run.pr?.commit,
+                baseSha: run.base_sha, patchDigest: run.patch?.digest,
                 files: run.patch?.files, checks: [...(run.checks?.before ?? []), ...(run.checks?.after ?? [])]
                     .map(({ name, phase, status }) => ({ name, phase, status }))
             }

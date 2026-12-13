@@ -15,9 +15,15 @@ Run `npm ci --ignore-scripts --omit=optional` once, then `npm run panel` to mana
 
 For a hosted panel, see [Adding a node to Railway](docs/RAILWAY.md). The panel can install a Linux worker over SSH. Workers connect over outbound HTTPS and can keep their OpenRouter credentials on the worker host.
 
+Open **Nodes → Dispatch** to follow [parallel jobs and worker recovery](docs/FLEET.md#multiple-workers). Select a worker to inspect its platform and available tools. Open a ticket to see its worker history.
+
 Open **Nodes → New template** to [build a reusable worker profile](docs/FLEET.md#node-templates) with runtime tools, agent, account, model and routing keywords. Duplicate a built-in template or use **Save as template** on an existing node.
 
 In **Tickets → Change repository**, enter a GitHub `owner/repo` or HTTPS URL to [choose the source for new fleet jobs](docs/FLEET.md#source-repository). The bundled checks require the pinned ESLint commits. The demo PR destination is configured separately.
+
+## SWE-bench
+
+Use [the SWE-bench guide](docs/SWE_BENCH.md) to evaluate Lite predictions or recheck a verified ESLint draft in Docker. Run `npm run swebench -- --gold sympy__sympy-20590` on a dedicated evaluation host with uv and Docker. Open **Bench → Import report** and choose the generated `fleet.json`. The dashboard labels reference controls, model predictions, fixture replays and live drafts separately.
 
 ## Run locally
 
@@ -54,7 +60,9 @@ Set `LLM_PATCH_FORMAT=edits` to let the model propose exact replacements. The ru
 
 ### CI and NanoPi deployment
 
-GitHub Actions runs unit tests and all four fixture scenarios on pushes to `main` and pull requests. The NanoPi deploy command pulls `main` and runs the same acceptance scenarios with GPT‑6.2 Sol via RouterAI. It updates the `current` release only after verification passes. Each attempted release keeps its own log and run artifacts.
+Pull requests and pushes to `main` and `feature/**` run tests on Node.js 22 and 24. CI also checks the dashboard in Chrome, runs all four fixture scenarios, exercises a two-worker handoff and checks the panel with two Docker Compose workers. See [local checks](docs/FLEET.md#testing-the-fleet) and [manual panel deployment](docs/RAILWAY.md#manual-panel-deployment).
+
+The NanoPi deploy command pulls `main` and runs the same acceptance scenarios with GPT‑6.2 Sol via RouterAI. It updates the `current` release only after verification passes. Each attempted release keeps its own log and run artifacts.
 
 On the NanoPi, run these commands inside an ARM64 Linux environment with Node.js 22.13+ or 24, npm, Git, CA certificates, and `flock`. An Alpine environment on FriendlyWrt can provide these dependencies.
 

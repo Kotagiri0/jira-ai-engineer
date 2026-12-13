@@ -58,6 +58,61 @@ export function git(cwd, args, options = {}) {
     return result;
 }
 
+// Shallow fetches for different pins still rewrite the same .git/shallow file.
+// Publish a nonempty directory atomically so only one process can fetch. A unique
+// marker lets waiters recover an abandoned lock without unlinking a new owner's.
+function withMirrorWriter(mirror, write) {
+    const lock = path.join(mirror, ".git", "jai-fetch.lock");
+    const staging = fs.mkdtempSync(lock + "-");
+    const owner = path.basename(staging);
+    const marker = path.join(staging, owner);
+    // Outlast all three fetch attempts, including waits on Git's own shallow.lock.
+    const timeout = 22 * 60_000;
+    const deadline = Date.now() + timeout;
+    const wait = new Int32Array(new SharedArrayBuffer(4));
+    try {
+        fs.writeFileSync(marker, "");
+        for (;;) {
+            try {
+                const now = new Date();
+                fs.utimesSync(marker, now, now);
+                fs.renameSync(staging, lock);
+                break;
+            } catch (error) {
+                if (!["EEXIST", "ENOTEMPTY"].includes(error.code)) throw error;
+            }
+            try {
+                const [holder] = fs.readdirSync(lock);
+                if (holder?.startsWith("jai-fetch.lock-")) {
+                    const file = path.join(lock, holder);
+                    if (Date.now() - fs.statSync(file).mtimeMs > timeout) {
+                        fs.unlinkSync(file);
+                        continue;
+                    }
+                }
+            } catch (error) {
+                if (error.code !== "ENOENT") throw error;
+            }
+            if (Date.now() >= deadline) throw new Error("Timed out waiting for the Git mirror to finish fetching.");
+            Atomics.wait(wait, 0, 0, 100);
+        }
+    } catch (error) {
+        fs.rmSync(staging, { recursive: true, force: true });
+        throw error;
+    }
+    try {
+        return write();
+    } finally {
+        fs.rmSync(path.join(lock, owner), { force: true });
+        try {
+            fs.rmdirSync(lock);
+        } catch (error) {
+            // A waiter may have already replaced the empty directory.
+            if (!["ENOENT", "ENOTEMPTY", "EEXIST"].includes(error.code)) throw error;
+        }
+    }
+}
+
 // Retry only the download, before creating any worktree or running checks.
 function fetchObjects(mirror, baseSha, repository, missing) {
     const source = missing ? ["--stdin", "origin"] : ["--depth=1", "--no-filter", "origin", `${baseSha}:refs/jai/pins/${baseSha}`];
@@ -69,6 +124,18 @@ function fetchObjects(mirror, baseSha, repository, missing) {
         });
         if (result.code === 0) return;
         const target = `${baseSha} from ${repository ?? "the upstream"}`;
+        if (/cannot lock ref|shallow\.lock|shallow file has changed/i.test(result.stderr)) {
+            // Another fetch may have installed this exact pin while we waited.
+            const deadline = Date.now() + 180000;
+            while (fs.existsSync(path.join(mirror, ".git", "shallow.lock")) && Date.now() < deadline) {
+                Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+            }
+            const pin = git(mirror, ["rev-parse", "--verify", `refs/jai/pins/${baseSha}`], { allowFailure: true });
+            if (!missing && pin.stdout.trim() === baseSha) return;
+            if (attempt === 3) throw new Error(`The mirror is still busy while fetching ${target}.`);
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100 + Math.random() * 500);
+            continue;
+        }
         if (!result.timedOut && !transient.test(result.stderr)) {
             throw new Error(`Could not fetch the scenario's pinned commit ${target}. Check repository access and scenario compatibility.`);
         }
@@ -88,13 +155,26 @@ export function ensureMirror(config, baseSha) {
     if (!/^[0-9a-f]{40}$/.test(baseSha)) throw new Error("The scenario must pin a full commit SHA.");
     const mirror = config.repo.mirror_path;
     const repository = githubRepository(config.repo.upstream_url);
-    if (!fs.existsSync(path.join(mirror, ".git"))) {
-        if (fs.existsSync(mirror) && fs.readdirSync(mirror).length > 0) {
+    const gitDir = path.join(mirror, ".git");
+    if (!fs.existsSync(gitDir)) {
+        ensureDir(mirror);
+        if (fs.readdirSync(mirror).length && !fs.existsSync(gitDir)) {
             throw new Error(`Mirror path exists but is not a git repository: ${mirror}`);
         }
-        ensureDir(mirror);
-        git(mirror, ["init", "--quiet"]);
-        git(mirror, ["remote", "add", "origin", config.repo.upstream_url]);
+        // Publish the configured Git directory atomically. Concurrent initializers
+        // discard only their own temporary directory and validate the winner below.
+        const staging = fs.mkdtempSync(mirror + ".init-");
+        try {
+            git(staging, ["init", "--quiet"]);
+            git(staging, ["remote", "add", "origin", config.repo.upstream_url]);
+            try {
+                fs.renameSync(path.join(staging, ".git"), gitDir);
+            } catch (error) {
+                if (!["EEXIST", "ENOTEMPTY"].includes(error.code) || !fs.existsSync(gitDir)) throw error;
+            }
+        } finally {
+            fs.rmSync(staging, { recursive: true, force: true });
+        }
     }
     if (repository) {
         const origin = git(mirror, ["config", "--local", "--get", "remote.origin.url"], { allowFailure: true }).stdout;
@@ -102,14 +182,18 @@ export function ensureMirror(config, baseSha) {
             throw new Error(`The cached mirror does not match ${repository}. Check the worker's JAI_MIRROR_PATH.`);
         }
     }
-    const check = git(mirror, ["cat-file", "-e", `${baseSha}^{commit}`], { allowFailure: true,
-        env: { ...scrubbedEnv(), GIT_NO_LAZY_FETCH: "1" } });
-    if (check.code !== 0) fetchObjects(mirror, baseSha, repository);
+    const hasCommit = () => git(mirror, ["cat-file", "-e", `${baseSha}^{commit}`], { allowFailure: true,
+        env: { ...scrubbedEnv(), GIT_NO_LAZY_FETCH: "1" } }).code === 0;
+    if (!hasCommit()) withMirrorWriter(mirror, () => {
+        if (!hasCommit()) fetchObjects(mirror, baseSha, repository);
+    });
     // Older workers used --filter=blob:none. Only inspect the pinned tree, never its history.
     if (git(mirror, ["config", "--get", "--bool", "remote.origin.promisor"], { allowFailure: true }).stdout.trim() === "true") {
-        const objects = git(mirror, ["rev-list", "--objects", "--no-object-names", "--missing=print", `${baseSha}^{tree}`]);
-        const missing = objects.stdout.split("\n").filter(line => line.startsWith("?")).map(line => line.slice(1));
-        if (missing.length) fetchObjects(mirror, baseSha, repository, missing);
+        withMirrorWriter(mirror, () => {
+            const objects = git(mirror, ["rev-list", "--objects", "--no-object-names", "--missing=print", `${baseSha}^{tree}`]);
+            const missing = objects.stdout.split("\n").filter(line => line.startsWith("?")).map(line => line.slice(1));
+            if (missing.length) fetchObjects(mirror, baseSha, repository, missing);
+        });
     }
     const resolved = git(mirror, ["rev-parse", "--verify", `${baseSha}^{commit}`]).stdout.trim();
     if (resolved !== baseSha) {
@@ -187,15 +271,18 @@ export function ensureDependencies(config, worktree) {
         if (!fs.existsSync(targetModules)) {
             throw new Error("Dependency install completed without node_modules.");
         }
-        ensureDir(path.dirname(cachedModules));
-        try {
-            fs.renameSync(targetModules, cachedModules);
-        } catch (error) {
-            // Docker mounts the workspace as a volume separate from the image's .work.
-            if (error.code !== "EXDEV") throw error;
-            cachedModules = workspaceCache;
-            ensureDir(path.dirname(cachedModules));
-            fs.renameSync(targetModules, cachedModules);
+        // A second local worker may finish the same install first. Only use a complete,
+        // atomically renamed tree and leave the winner in place.
+        for (const destination of [defaultCache, workspaceCache]) {
+            cachedModules = destination;
+            ensureDir(path.dirname(destination));
+            try {
+                fs.renameSync(targetModules, destination);
+            } catch (error) {
+                if (error.code === "EXDEV" && destination === defaultCache) continue;
+                if (!["EEXIST", "ENOTEMPTY"].includes(error.code) || !fs.statSync(destination).isDirectory()) throw error;
+            }
+            break;
         }
     }
     if (fs.existsSync(targetModules) || fs.lstatSync(targetModules, { throwIfNoEntry: false })) {
