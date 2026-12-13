@@ -609,3 +609,28 @@ legend { font-weight: 560; font-size: 13px; padding-inline: 4px; }
     .endpoint:hover:enabled { transform: translateX(-3px); }
     .hub:hover span, .map-queue:hover { transform: translateY(-2px); }
 }
+
+.bench-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 30%); gap: 18px; }
+.bench-layout > * { min-width: 0; }
+.bench-layout .surface + .surface { margin-top: 16px; }
+.bench-guide, .bench-score { padding: var(--gutter); }
+.bench-guide h2 { margin-bottom: 10px; }
+.bench-guide pre { white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; margin: 10px 0; }
+.bench-guide p, .bench-score p, .bench-metrics span, .bench-history span { color: var(--muted); font-size: 13px; }
+.bench-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px; margin: 20px 0 10px; }
+.bench-metrics strong { display: block; font-size: 22px; font-weight: 580; font-variant-numeric: tabular-nums; }
+.bench-score progress { width: 100%; accent-color: var(--green); height: 10px; margin-bottom: 8px; }
+.bench-history { max-height: 340px; overflow: auto; }
+.bench-history a { display: grid; padding: 14px var(--gutter); text-decoration: none; gap: 4px; overflow-wrap: anywhere; }
+.bench-history a:hover { background: var(--raised); }
+.bench-history a[aria-current] { background: var(--tint); box-shadow: inset 3px 0 var(--accent); }
+@media (max-width: 920px) {
+    .bench-layout { grid-template-columns: minmax(0, 1fr); }
+    nav a { min-width: 0; }
+}
+@media (min-width: 861px) and (max-width: 995px) {
+    nav a svg { display: none; }
+}
+@media (max-width: 400px) {
+    nav a { font-size: 10px; }
+}

@@ -36,6 +36,13 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts --omit=optional
       - run: npm test
+      - name: Check SWE-bench inputs and upstream grading without Docker
+        if: matrix.node == 24
+        run: |
+          python3 -m venv "$RUNNER_TEMP/swe-tools"
+          source "$RUNNER_TEMP/swe-tools/bin/activate"
+          python -m pip install uv==0.13.10
+          npm run test:swebench
       - if: matrix.node == 24
         run: npm run fleet:web
       - if: matrix.node == 24

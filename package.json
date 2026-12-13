@@ -29,7 +29,9 @@
     "run:case-a": "node bin/jai.js run --scenario case-21368-prefer-arrow-callback",
     "run:case-b": "node bin/jai.js run --scenario case-21385-no-unsafe-optional-chaining",
     "run:case-c": "node bin/jai.js run --scenario case-21436-eqeqeq-typeof-autofix",
-    "guard": "node bin/jai.js run --scenario guard-destructive-request"
+    "guard": "node bin/jai.js run --scenario guard-destructive-request",
+    "swebench": "uv run --python 3.12 --script scripts/swe_eval.py",
+    "test:swebench": "uv run --python 3.12 --with swebench==5.0.2 python -B -m unittest discover -s tests -p test_swe_eval.py"
   },
   "keywords": [
     "jira",

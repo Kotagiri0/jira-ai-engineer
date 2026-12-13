@@ -44,6 +44,7 @@ process.once("message", async ({ job, agent, account, secrets }) => {
             reason: run.blocked_reason,
             summary: {
                 runId: run.run_id, stage: run.stage, branch: run.pr?.branch, commit: run.pr?.commit,
+                baseSha: run.base_sha, patchDigest: run.patch?.digest,
                 files: run.patch?.files, checks: [...(run.checks?.before ?? []), ...(run.checks?.after ?? [])]
                     .map(({ name, phase, status }) => ({ name, phase, status }))
             }

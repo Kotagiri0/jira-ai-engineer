@@ -3,7 +3,7 @@ import { matchingKeywords } from "./keywords.js";
 const app = document.querySelector("#app");
 const notice = document.querySelector("#notification");
 const icons = {
-    fleet: "server",
+    fleet: "server", bench: "activity",
     jobs: "list-todo",
     account: "credit-card",
     key: "key-round",
@@ -20,6 +20,7 @@ const icons = {
 const pages = {
     fleet: ["Node fleet", "Nodes"],
     jobs: ["Ticket queue", "Tickets"],
+    bench: ["SWE-bench", "Bench", "Review the last 20 imported reports. Imports never change ticket or publication status."],
     account: ["Provider accounts", "Accounts", "Manage credentials and track usage for the current month."],
     key: ["Shared secrets", "Secrets", "Choose which workers receive each secret when they claim a job."],
     route: ["Routing", "Routing", "Choose how tickets reach eligible workers."]
@@ -91,6 +92,7 @@ function notify(message, error = false) {
 function showLogin(message = "Sign in with the admin token for this panel.") {
     sessionVersion++;
     state = null;
+    benchmarks = undefined;
     page = null;
     editor = null;
     mapPage = 0;
@@ -127,6 +129,7 @@ function showPage() {
     const [title, , intro] = pages[page];
     document.title = `${title} · Jira AI Engineer`;
     const actions = {
+        bench: `<div class="actions"><input id="bench-file" type="file" accept=".json" hidden>${button("Import report", "bench-import", "", "primary", "plus")}</div>`,
         fleet: `<div class="actions">${button("Run demo", "demo", "", "", "play")}${button("Create node", "new-node", "", "primary", "plus")}</div>`,
         jobs: `<div class="actions">${button("Submit ticket", "new-job", "", "", "plus")}${button("Run demo", "demo", "", "primary", "play")}</div>`,
         account: button("Add account", "new-account", "", "primary", "plus"),
@@ -146,6 +149,7 @@ function showPage() {
             <div id="view"></div>
         </main>`;
     paint();
+    if (page === "bench") loadBenchmarks();
     if (selectedJob()) jobDetails(selectedJob(), false);
     if (location.hash === "#jobs/demo") demoForm();
 }
@@ -423,10 +427,92 @@ function matchingControl(view, control) {
         el.dataset.action === control.dataset.action && el.dataset.id === control.dataset.id);
 }
 
+let benchmarks;
+const benchKinds = { gold: "Gold control", predictions: "Predictions", fixture: "Fixture replay", live: "Live draft" };
+const benchTitle = item => item.dataset === "lite" ? "SWE-bench Lite" : "Fleet ESLint";
+const benchTone = { resolved: "good", error: "bad", unresolved: "wait", empty: "" };
+
+async function loadBenchmarks() {
+    const current = sessionVersion;
+    try {
+        const reports = await api("/api/benchmarks");
+        if (sessionVersion !== current) return;
+        benchmarks = reports;
+        if (page === "bench") paint();
+    } catch (error) {
+        notify(error.message, true);
+    }
+}
+
+app.addEventListener("change", async event => {
+    if (event.target.id !== "bench-file") return;
+    const file = event.target.files[0];
+    if (!file) return;
+    try {
+        if (file.size > 256 * 1024) throw Error("Choose a fleet.json summary up to 256 KB.");
+        const { id } = await post("/api/benchmarks", JSON.parse(await file.text()));
+        await loadBenchmarks();
+        if (page === "bench") location.hash = "#bench/" + id;
+    } catch (error) {
+        notify(error instanceof SyntaxError ? "Choose a valid fleet.json summary." : error.message, true);
+    } finally { event.target.value = ""; }
+});
+
+function benchView() {
+    const guide = `<div class="bench-guide">
+        <h2>Run a benchmark</h2>
+        <p>Use a separate Docker host with uv. Import only the generated <code>fleet.json</code> summary.</p>
+        <pre>npm run swebench -- --gold sympy__sympy-20590</pre>
+        <pre>npm run swebench -- --predictions predictions.jsonl</pre>
+        <pre>npm run swebench -- --run path/to/export.json</pre>
+        <p>Export a verified ESLint draft from Tickets. Custom tasks and gold controls stay separate from model scores.</p></div>`;
+    if (!benchmarks) return '<p class="muted">Loading benchmark history…</p>';
+    if (!benchmarks.length) return `<section class="surface">${guide}</section>`;
+    const selected = byId(benchmarks, location.hash.split("/")[1]) ?? benchmarks[0];
+    const { rows, created, kind, harness, model } = selected;
+    const count = key => rows.filter(item => item.outcome === key).length;
+    const resolved = count("resolved");
+    const ratio = group => {
+        const values = rows.map(r => r[group]).filter(Boolean);
+        const sum = index => values.reduce((n, pair) => n + pair[index], 0);
+        return sum(1) ? sum(0) + " / " + sum(1) : "—";
+    };
+    const metric = (label, value) => `<div><span>${label}</span><strong>${value}</strong></div>`;
+    const score = Math.round(resolved / rows.length * 1000) / 10;
+    const result = rows.map(item => {
+        const stats = group => item[group]?.[1] ? item[group].join("/") : "—";
+        const detail = item.infra ? " · Infrastructure" : item.ambiguous ? " · Ambiguous failure" : "";
+        const job = item.sourceRun && state.jobs.find(j => j.result?.runId === item.sourceRun && j.result?.patchDigest === item.sha
+            && j.result?.baseSha === item.base && "jai__" + j.scenarioId === item.instance);
+        return row(h(item.instance) + (job ? ` · <a href="#jobs/${job.id}">View ticket</a>` : ""),
+            `Fail → pass ${stats("FAIL_TO_PASS")} · Pass → pass ${stats("PASS_TO_PASS")}${detail}<br>
+            <code>Base ${h(item.base.slice(0, 10))} · Patch ${h(item.sha.slice(0, 12))}</code>`, status(item.outcome, benchTone[item.outcome]));
+    });
+    return `<div class="bench-layout"><div>
+        ${surface(benchTitle(selected), `<div class="bench-score">
+            <p>${h(model)} · Harness ${h(harness)} · ${stamp(created)}</p>
+            <div class="bench-metrics">
+                ${metric("Resolved", resolved + " / " + rows.length)}
+                ${metric("Fail → pass", ratio("FAIL_TO_PASS"))}
+                ${metric("Pass → pass", ratio("PASS_TO_PASS"))}
+                ${metric("Errors / empty", count("error") + " / " + count("empty"))}
+            </div>
+            <progress aria-label="Resolution rate" max="100" value="${score}"></progress>
+            <p>${score}% of submitted instances resolved. Test totals use reported checks only.</p>
+        </div>`, status(benchKinds[kind], kind === "gold" ? "wait" : "live"))}
+        ${surface("Instances", list(result))}</div>
+        <aside>${surface("Imported runs", `<div class="bench-history">${benchmarks.map(item =>
+            `<a href="#bench/${item.id}" ${item.id === selected.id ? 'aria-current="true"' : ""}>
+            <strong>${benchTitle(item)} · ${benchKinds[item.kind]}</strong>
+            <span>${h(item.rows.length === 1 ? item.rows[0].instance : item.rows.length + " instances")}</span>
+            <span>${h(item.model)} · ${stamp(item.created)} · ${item.id.slice(4, 10)}</span></a>`).join("")}</div>`)}
+        <section class="surface">${guide}</section></aside></div>`;
+}
+
 function paint() {
     const view = document.querySelector("#view");
     if (!view) return;
-    const next = ({ fleet: fleetView, jobs: jobsView, account: accountView, key: secretView, route: routeView })[page]();
+    const next = ({ fleet: fleetView, bench: benchView, jobs: jobsView, account: accountView, key: secretView, route: routeView })[page]();
     if (rendered === next) return;
     const active = document.activeElement;
     const focus = view.contains(active) ? active : null;
@@ -1013,6 +1099,8 @@ function jobDetails(id, focus = true) {
     const artifacts = job.draft ? `<p class="failure" id="pr-error" role="alert" hidden></p>
         <div class="actions artifacts"><span id="pr-action"></span>${button("View patch", "view-patch", id, job.publication ? "" : "primary", "patch")}
         <a class="button" href="/api/jobs/${id}/patch">${icon("download")}Download patch</a>
+        ${job.sourceRepository === "eslint/eslint" && result?.patchDigest && result.baseSha
+            ? `<a class="button" href="/api/jobs/${id}/swebench">${icon("download")}Export for SWE-bench</a>` : ""}
         <a class="button" href="/api/jobs/${id}/draft">${icon("download")}Download draft</a>
         </div><div id="patch-preview" hidden></div>` : "";
     const cost = !job.demo && usage ? `<span>${usage.usd == null ? "Cost unavailable" : dollars(usage.usd) + (usage.source === "estimated" ? " estimated" : usage.source === "manual" ? " entered manually" : "")}
@@ -1301,6 +1389,7 @@ app.addEventListener("click", async event => {
     target.disabled = true;
     try {
         switch (action) {
+            case "bench-import": document.querySelector("#bench-file").click(); break;
             case "map-next":
             case "map-back":
                 mapPage = (mapPage + (action === "map-next" ? 1 : -1) + Math.ceil(state.nodes.length / 4)) % Math.ceil(state.nodes.length / 4);

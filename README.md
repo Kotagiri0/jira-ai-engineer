@@ -21,6 +21,10 @@ Open **Nodes → New template** to [build a reusable worker profile](docs/FLEET.
 
 In **Tickets → Change repository**, enter a GitHub `owner/repo` or HTTPS URL to [choose the source for new fleet jobs](docs/FLEET.md#source-repository). The bundled checks require the pinned ESLint commits. The demo PR destination is configured separately.
 
+## SWE-bench
+
+Use [the SWE-bench guide](docs/SWE_BENCH.md) to evaluate Lite predictions or recheck a verified ESLint draft in Docker. Run `npm run swebench -- --gold sympy__sympy-20590` on a dedicated evaluation host with uv and Docker. Open **Bench → Import report** and choose the generated `fleet.json`. The dashboard labels reference controls, model predictions, fixture replays and live drafts separately.
+
 ## Run locally
 
 Requires Node.js 22.13+ or 24, npm, Git, and network access for the first checkout and upstream dependency installation.

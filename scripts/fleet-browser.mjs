@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
@@ -40,6 +41,7 @@ try {
         await page.evaluate(() => document.fonts.ready);
         await page.screenshot({ path: path.join(process.env.FLEET_SHOTS, name + ".png"), fullPage: true, animations: "disabled" });
     };
+    assert.equal((await page.request.get(origin + "/api/benchmarks")).status(), 401);
     await page.goto(origin);
     await page.getByLabel("Admin token").fill(password);
     await click("Sign in");
@@ -84,21 +86,44 @@ try {
     await click("Previous");
     await page.emulateMedia({ reducedMotion: "reduce" });
     assert.equal(await page.locator(".network").evaluate(el => el.getAnimations({ subtree: true }).length), 0);
-    for (const width of [320, 390, 768, 1024, 1440]) {
+    const patchDigest = createHash("sha256").update("sample").digest("hex");
+    const baseSha = "a".repeat(40);
+    const report = { id: "jai-0123456789abcdef", harness: "5.0.2", dataset: "fleet-eslint", kind: "fixture",
+        model: "fixture", created: new Date().toISOString(), rows: [{ instance: "jai__" + job.scenarioId,
+            sourceRun: "test-run", sha: patchDigest, base: baseSha, outcome: "resolved", infra: false,
+            ambiguous: false, FAIL_TO_PASS: [1, 1], PASS_TO_PASS: [2, 2] }] };
+    await page.goto(origin + "/#bench");
+    await page.getByText("Run a benchmark").waitFor();
+    assert.equal((await page.request.get(origin + "/api/jobs/" + job.id + "/swebench")).status(), 409);
+    assert.equal((await page.request.post(origin + "/api/benchmarks", { data: report })).status(), 403);
+    await page.locator("#bench-file").setInputFiles({ name: "fleet.json", mimeType: "application/json",
+        buffer: Buffer.from(JSON.stringify(report)) });
+    await page.getByText("100% of submitted instances resolved.", { exact: false }).waitFor();
+    await shot("benchmark");
+    for (const width of [320, 390, 768, 861, 1024, 1440]) {
         await page.setViewportSize({ width, height: 900 });
-        for (const section of ["fleet", "jobs", "account", "key", "route"]) {
+        for (const section of ["fleet", "jobs", "bench", "account", "key", "route"]) {
             await page.goto(origin + "/#" + section);
             await page.locator('main[data-page="' + section + '"]').waitFor();
             if (section === "fleet" && width === 390) await shot("phone");
             assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), width + " " + section);
         }
     }
-    await nodes[1].worker("complete", { id: job.id, claim: job.claim, status: "verified", patch: "sample", body: "draft" });
+    await nodes[1].worker("complete", { id: job.id, claim: job.claim, status: "verified", patch: "sample", body: "draft",
+        summary: { runId: "test-run", baseSha, patchDigest, checks: [] } });
+    const exported = await page.request.get(origin + "/api/jobs/" + job.id + "/swebench");
+    assert.match(exported.headers()["content-disposition"], /attachment; filename="jai-[a-f0-9]{16}\.json"/);
+    assert.equal((await exported.json()).model_patch, "sample");
     await page.goto(origin + "/#jobs/" + job.id);
     await click("View patch");
     await page.getByLabel("Verified patch").waitFor();
+    await page.getByRole("link", { name: "Export for SWE-bench" }).waitFor();
+    await page.goto(origin + "/#bench");
+    await page.getByRole("link", { name: "View ticket" }).waitFor();
+    await page.getByRole("link", { name: "View ticket" }).click();
+    await page.getByRole("link", { name: "Export for SWE-bench" }).waitFor();
     assert.deepEqual(errors, []);
-    console.log("Browser checks passed: enrollment, queue, failover, filtering, 5 widths, reduced motion and patch preview.");
+    console.log("Browser checks passed: enrollment, queue, failover, filtering, 6 widths, SWE-bench import and export, reduced motion and patch preview.");
 } finally {
     await browser?.close();
     server.closeAllConnections();

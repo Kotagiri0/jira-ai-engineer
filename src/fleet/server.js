@@ -4,6 +4,7 @@ import http from "node:http";
 import { ModelCatalog } from "./model-catalog.js";
 import { FleetService, requireThat } from "./service.js";
 import { FleetState, same, token } from "./state.js";
+import { BenchmarkStore, exportDraft } from "./benchmarks.js";
 import { SshSetup } from "./ssh-setup.js";
 
 const loopback = new Set(["127.0.0.1", "localhost", "::1"]);
@@ -55,6 +56,7 @@ export async function createFleetServer(config) {
     }
     const store = new FleetState(config);
     const fleet = new FleetService(config, store);
+    const benchmarks = new BenchmarkStore(config.varRoot);
     const setup = new SshSetup(fleet, publicOrigin);
     const sessions = new Map();
     const signIns = new Map();
@@ -168,6 +170,13 @@ export async function createFleetServer(config) {
                         return json(502, { error: "OpenRouter’s catalog is unavailable. Try again or enter a model ID." });
                     }
                 }
+                if (pathname === "/api/benchmarks") return json(200, benchmarks.reports);
+                const draft = pathname.match(/^\/api\/jobs\/([a-f0-9]{16})\/swebench$/);
+                if (draft) {
+                    const data = exportDraft(store.data.jobs.find(job => job.id === draft[1]));
+                    response.setHeader("content-disposition", `attachment; filename="jai-${draft[1]}.json"`);
+                    return json(200, data);
+                }
                 const artifact = pathname.match(/^\/api\/jobs\/([a-f0-9]{16})\/(draft|patch)$/);
                 if (artifact) {
                     const value = store.data.jobs.find(job => job.id === artifact[1])?.result?.[artifact[2] === "draft" ? "body" : "patch"];
@@ -179,6 +188,7 @@ export async function createFleetServer(config) {
             }
             if (post) {
                 const body = parse(await readBody(request));
+                if (pathname === "/api/benchmarks") return json(201, benchmarks.add(body));
                 if (pathname === "/api/templates") return json(201, fleet.saveTemplate(body));
                 const template = pathname.match(/^\/api\/templates\/([a-z0-9]+)(\/remove)?$/);
                 if (template) return json(200, template[2]
