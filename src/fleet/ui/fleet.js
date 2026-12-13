@@ -573,13 +573,77 @@ function applyDefaults(form, profile) {
 }
 
 function nodeForm(template = "general") {
-    showEditor("Create a node", "Start from a template and choose the tools to install.", form("node", `
-        <div class="form-grid">${field("Node name", "name", "", 'required maxlength="64" placeholder="e.g. web-worker-01"')}
-        ${select("Template", "template", Object.entries(state.templates).map(([id, item]) => [id, item.name]), template)}</div>
-        <p id="template-description" class="field-help"></p>
-        ${agentPicker()}${toolPicker()}`,
-    "Save node"), "node");
-    applyDefaults(document.querySelector("#editor form"), state.templates[template]);
+    const profiles = Object.entries(state.templates);
+    const templates = profiles.length > 6
+        ? select("Template", "template", profiles.map(([id, item]) => [id, item.name]), template)
+        : `<fieldset class="node-templates"><legend>Template</legend><div>${profiles.map(([id, profile]) =>
+            `<label class="setup-choice"><input type="radio" name="template" value="${h(id)}"${id === template ? " checked" : ""}>
+                ${icon(profile.custom ? "fleet" : id)}<span>${h(profile.name)}</span></label>`).join("")}</div></fieldset>`;
+    const method = (id, name, help, symbol) => `<label class="setup-choice">
+        <input type="radio" name="connection" value="${id}" aria-label="${name}">
+        ${icon(symbol)}<span>${name}<small>${help}</small></span></label>`;
+    showEditor("Create a node", "", `
+        <form data-form="node" class="node-setup">
+            <div class="builder-fields">
+                <div>${field("Node name", "name", "", 'required maxlength="64" autocomplete="off" spellcheck="false" aria-describedby="name-error"')}
+                    <p class="form-error" id="name-error" role="alert" hidden></p></div>
+                <div>${templates}<p id="template-description" class="field-help"></p></div>
+                ${agentPicker()}
+                <p id="agent-hint" class="field-help"></p>
+                <details class="node-tools"><summary>Runtime tools <span id="tool-summary"></span></summary>
+                    ${toolPicker()}</details>
+            </div>
+            <div class="connect-options">
+                <fieldset><legend>How will you connect?</legend>
+                    ${state.sshEnabled ? method("ssh", "SSH setup", "Install on a public Linux server.", "key") : ""}
+                    ${method("local", "Local command", state.sshEnabled ? "Run from a checkout on the worker." : "Run from this checkout without Docker.", "general")}
+                    ${method("compose", "Docker Compose", state.sshEnabled ? "Download a worker configuration." : "Run in Docker on this computer.", "fleet")}
+                    ${method("later", "Connect later", "Save the node without enrolling a worker.", "clock")}
+                </fieldset>
+                <div class="form-error" role="alert" hidden></div>
+                <button class="primary" type="submit">Create node</button>
+                ${state.sshEnabled ? "" : '<p class="field-help">For remote SSH setup, open the panel over public HTTPS.</p>'}
+            </div>
+        </form>`, "node");
+    const element = document.querySelector("#editor form");
+    applyDefaults(element, state.templates[template]);
+    updateNodeForm(element);
+}
+
+const supportsLocal = agent => ["fixture", "opencode", "openrouter"].includes(agent);
+
+function updateNodeForm(form) {
+    const { name, template, agent, connection, accountId } = form.elements;
+    const names = new Set(state.nodes.map(node => node.name.toLowerCase()));
+    if (!form.dataset.renamed) {
+        const prefix = ["general", "mobile", "web"].includes(template.value) ? template.value : "worker";
+        let i = 1;
+        do { name.value = prefix + "-" + String(i++).padStart(2, "0"); } while (names.has(name.value));
+    }
+    const error = !name.value.trim() ? "Enter a node name." : names.has(name.value.trim().toLowerCase())
+        ? "This name is in use. Choose another name." : "";
+    const warning = form.querySelector("#name-error");
+    warning.hidden = !error;
+    warning.textContent = error;
+    name.setCustomValidity(error);
+    const local = form.querySelector('[name="connection"][value="local"]');
+    local.disabled = !supportsLocal(agent.value);
+    local.closest("label").hidden = local.disabled;
+    if (!connection.value || (local.checked && local.disabled)) {
+        connection.value = state.sshEnabled ? "ssh" : local.disabled ? "compose" : "local";
+    }
+    const tools = selectedTools(new FormData(form)).map(tool => state.toolNames[tool]);
+    form.querySelector("#tool-summary").textContent = ["Git", ...tools].join(", ");
+    const account = byId(state.accounts, accountId?.value);
+    const offline = agent.value === "fixture";
+    form.querySelector("#agent-hint").textContent = offline
+        ? "Replay sample fixes without an API key or model charges."
+        : (account?.workerKey ? "Provide the OpenRouter key on the worker. " : "") +
+            "Live workers can pick up queued tickets and incur charges.";
+    const submit = form.querySelector('[type="submit"]');
+    submit.textContent = { ssh: "Create & set up SSH", local: "Create & get command",
+        compose: "Create & get Compose file", later: "Save node" }[connection.value];
+    submit.disabled = Boolean(form.dataset.busy || error || (!offline && !account?.enabled));
 }
 
 function updateNodeAccount(form, profile = {}) {
@@ -598,7 +662,7 @@ function updateNodeAccount(form, profile = {}) {
     picker.innerHTML = agent === "fixture" ? "" : options.length
         ? select(building ? "Default account" : "Provider account", "accountId", options, available ? profile.accountId : "") +
             (available ? "" : '<p class="worker-help">The saved account is unavailable.</p>')
-        : '<p class="field-help">Add or enable a matching account in <a href="#account">Accounts</a> first.</p>';
+        : '<p class="field-help">Add or enable a matching account in <a href="#account" target="_blank" rel="noopener">Accounts (new tab)</a>.</p>';
     if (building && picker.querySelector("select")) picker.querySelector("select").required = false;
     form.querySelector('[type="submit"]').disabled = !building && agent !== "fixture" && !accounts.length;
 }
@@ -676,7 +740,8 @@ function manageNode(id) {
     showEditor(node.name, [nodeProfile(node).name, state.agentNames[node.agent], ...node.tools.map(tool => state.toolNames[tool]), platformName(node)].filter(Boolean).join(" · "), `
         <div class="detail-grid">
             <div id="worker-info">${workerInfo(node)}</div>
-            <div>${button("Save as template", "node-template", node.id, "", "copy")}</div>
+            <div class="actions">${button("Save as template", "node-template", node.id, "", "copy")}
+                ${button("Add another node", "new-node", node.template in state.templates ? node.template : "general", "flat", "plus")}</div>
             ${candidates.length && !node.setup?.running ? form("node-account", select("Provider account", "accountId",
                 candidates.map(account => [account.id, account.name + (account.enabled ? "" : " (disabled)")]), node.accountId) +
                 modelField(node.model, true, accountType(node.agent) === "openrouter"), "Save worker settings", id) : ""}
@@ -731,19 +796,45 @@ function sshConfirm(id, target) {
         "Install and start worker", id) + button("Change server or recheck key", "ssh-setup", id, "flat"), "ssh-install", id);
 }
 
-function pairing(data) {
+function pairing(data, method = "compose") {
     const project = `${data.agent === "fixture" ? "" : "JAI_NODE_LIVE=1 "}JAI_PANEL_URL=${data.localUrl} JAI_NODE_ID=${data.id} JAI_PAIRING_CODE=${data.code} node bin/jai.js worker`;
-    const local = ["fixture", "opencode", "openrouter"].includes(data.agent) ? `
-        <h3>Local worker</h3><p class="field-help">${data.agent === "opencode" ? "Install OpenCode on the worker and make sure opencode is on its PATH." : "Run this from the checkout to pair without Docker."}</p>
-        <pre id="worker-command">${h(project)}</pre>${button("Copy command", "copy-command")}` : "";
-    showEditor("Enroll worker", "This one-time code is valid for 30 minutes.", `
-        <div class="detail-grid">
-            ${data.workerKey ? "<p>Set <code>OPENROUTER_API_KEY</code> on this worker before starting it. The panel never receives the key.</p>" : ""}
-            <div><h3>Docker Compose</h3><p class="field-help">Save the file in a checkout of this repo on the worker host, then run <code>docker compose -f compose.worker.yml up -d --build</code>.</p>
-                <pre id="compose">${h(data.compose)}</pre>
-                <div class="actions">${button("Download compose.worker.yml", "download-compose")}</div></div>
-            <div>${local}</div>
+    const node = byId(state.nodes, data.id);
+    const local = supportsLocal(data.agent);
+    showEditor(`Connect ${node.name}`, "", `
+        <div class="detail-grid enrollment">
+            <div class="enrollment-state" role="status">${status("Waiting for worker", "live")}
+                <span>One-time code expires at ${h(new Date(data.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}</span></div>
+            ${local ? `<div class="actions" role="group" aria-label="Connection method">
+                ${button("Local command", "enroll-method", "local", "", "general")}
+                ${button("Docker Compose", "enroll-method", "compose", "", "fleet")}</div>` : ""}
+            ${data.workerKey ? "<p>Set <code>OPENROUTER_API_KEY</code> on this worker before starting it.</p>" : ""}
+            ${local ? `<section data-method="local"><h2>Start the worker</h2>
+                <p>Run this command from the project directory on ${state.sshEnabled ? "the worker" : "this computer"}. Leave the terminal open.</p>
+                ${data.agent === "opencode" ? "<p>Install OpenCode and make sure it is on the worker’s PATH.</p>" : ""}
+                <pre id="worker-command">${h(project)}</pre>
+                ${button("Copy command", "copy-command", "", "primary", "copy")}</section>` : ""}
+            <section data-method="compose"><h2>1. Download the configuration</h2>
+                <p>Save the file in the project directory on ${state.sshEnabled ? "the worker" : "this computer"}.</p>
+                ${button("Download compose.worker.yml", "download-compose", "", "primary", "download")}
+                <details><summary>Preview configuration</summary><pre id="compose">${h(data.compose)}</pre></details>
+                <h2>2. Start the worker</h2><p>Run this command in the same directory.</p>
+                <pre id="docker-command">docker compose -f compose.worker.yml up -d --build</pre>
+                ${button("Copy Docker command", "copy-command", "docker", "", "copy")}</section>
+            <p class="field-help">Keep the enrollment code private. This page updates automatically when the worker connects.</p>
+            <div class="actions">${button("Manage node", "manage-node", data.id)}
+                ${button("Add another node", "new-node", node.template in state.templates ? node.template : "general", "flat", "plus")}</div>
         </div>`, "pairing", data.id);
+    editor.expiresAt = data.expiresAt;
+    selectEnrollment(local ? method : "compose");
+}
+
+function selectEnrollment(method) {
+    for (const section of document.querySelectorAll(".enrollment [data-method]")) {
+        section.hidden = section.dataset.method !== method;
+    }
+    for (const choice of document.querySelectorAll('[data-action="enroll-method"]')) {
+        choice.setAttribute("aria-pressed", String(choice.dataset.id === method));
+    }
 }
 
 function modelField(value = "", optional = false, browse = true) {
@@ -860,6 +951,10 @@ function chooseModel(fieldset, id) {
 }
 
 app.addEventListener("input", event => {
+    if (event.target.form?.dataset.form === "node" && event.target.name === "name") {
+        event.target.form.dataset.renamed = "true";
+        updateNodeForm(event.target.form);
+    }
     if (event.target.form?.dataset.form === "template") previewTemplate(event.target.form);
     if (event.target.matches("[data-model-query]")) renderModels(event.target.closest(".model-browser"), 0);
     if (event.target.id === "node-query") {
@@ -1163,6 +1258,18 @@ async function fetchDashboard() {
             badge.textContent = "Connected";
         }
         if (editor?.kind === "demo") updateDemo();
+        if (editor?.kind === "node") {
+            const form = document.querySelector('[data-form="node"]');
+            const { agent, accountId, model } = form.elements;
+            if (!form.dataset.busy && agent.value !== "fixture") {
+                const ids = state.accounts.filter(a => a.enabled && a.agent === accountType(agent.value)).map(a => a.id);
+                const shown = Array.from(accountId?.options ?? [], option => option.value).filter(Boolean);
+                if (ids.join() !== shown.join()) {
+                    updateNodeAccount(form, { accountId: accountId?.value, model: model?.value });
+                    updateNodeForm(form);
+                }
+            }
+        }
         if (editor?.kind === "manage-node") {
             const node = byId(state.nodes, editor.id);
             if (editor.installing && !node.setup?.running) manageNode(node.id);
@@ -1173,9 +1280,15 @@ async function fetchDashboard() {
                 info.dataset.last = markup;
             }
         }
-        if (editor?.kind === "pairing" && byId(state.nodes, editor.id)?.paired) {
-            manageNode(editor.id);
-            notify("Worker connected");
+        if (editor?.kind === "pairing") {
+            const node = byId(state.nodes, editor.id);
+            if (node.paired) {
+                manageNode(node.id);
+                notify("Worker connected");
+            } else if (editor.expiresAt <= Date.now()) {
+                manageNode(node.id);
+                notify("The code expired. Generate a new enrollment to connect this node.", true);
+            }
         }
         if (["job-details", "missing-job"].includes(editor?.kind)) {
             const job = byId(state.jobs, editor.id);
@@ -1240,6 +1353,7 @@ app.addEventListener("change", event => {
         applyDefaults(form, profile);
     }
     if (event.target.name === "agent") updateNodeAccount(form);
+    if (form.dataset.form === "node") updateNodeForm(form);
     if (form.dataset.form === "template") previewTemplate(form);
 });
 
@@ -1280,10 +1394,27 @@ app.addEventListener("submit", async event => {
                 return;
             }
             case "node": {
-                const created = await post("/api/nodes", { ...values, tools: selectedTools(data),
+                const { connection, ...settings } = values;
+                const created = await post("/api/nodes", { ...settings, tools: selectedTools(data),
                     templateRevision: Number(element.dataset.revision) || undefined });
                 await refresh();
-                manageNode(created.id);
+                if (!element.isConnected) return;
+                if (!byId(state.nodes, created.id)) {
+                    closeEditor();
+                    notify("Node saved. Refresh Nodes to finish setup.", true);
+                } else if (connection === "ssh") sshForm(created.id);
+                else if (connection === "later") manageNode(created.id);
+                else {
+                    try {
+                        const enrollment = await post(`/api/nodes/${created.id}/pairing`);
+                        if (element.isConnected) pairing(enrollment, connection);
+                    } catch (error) {
+                        if (element.isConnected) {
+                            manageNode(created.id);
+                            notify("Node saved. " + error.message, true);
+                        }
+                    }
+                }
                 return;
             }
             case "node-account":
@@ -1353,6 +1484,7 @@ app.addEventListener("submit", async event => {
         delete element.dataset.busy;
         submit.textContent = label;
         submit.disabled = false;
+        if (element.isConnected && element.dataset.form === "node") updateNodeForm(element);
         if (element.isConnected && element.dataset.form === "demo") updateDemo();
     }
 });
@@ -1496,11 +1628,24 @@ app.addEventListener("click", async event => {
             case "job-details": jobDetails(id); break;
             case "close": closeEditor(); break;
             case "download-compose": downloadCompose(); break;
-            case "copy-command":
-                await navigator.clipboard.writeText(document.querySelector("#worker-command").textContent);
-                notify("Command copied");
+            case "enroll-method": selectEnrollment(id); break;
+            case "copy-command": {
+                const command = document.querySelector(id === "docker" ? "#docker-command" : "#worker-command");
+                try {
+                    await navigator.clipboard.writeText(command.textContent);
+                    notify("Command copied");
+                } catch {
+                    window.getSelection().selectAllChildren(command);
+                    notify("Command selected. Use your device’s Copy action.");
+                }
                 break;
-            case "pairing": pairing(await post(`/api/nodes/${id}/pairing`)); break;
+            }
+            case "pairing": {
+                const current = editor;
+                const data = await post(`/api/nodes/${id}/pairing`);
+                if (editor === current) pairing(data);
+                break;
+            }
             case "delete-secret":
                 if (!window.confirm("Remove this secret from future worker jobs?")) break;
                 await post(`/api/secrets/${id}/remove`);

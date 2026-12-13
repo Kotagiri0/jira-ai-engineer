@@ -10,12 +10,14 @@ The fleet panel manages worker profiles, provider credentials, node-scoped secre
 Install the panel dependencies once with `npm ci --ignore-scripts --omit=optional`.
 
 1. Run `npm run panel` and then `npm run panel:open` in another terminal. The local browser link works once and expires in 30 seconds. To open a specific job, use `npm run panel:open -- --run JOB_ID`. You can also sign in manually with the token in `var/fleet/admin-token` or the configured `JAI_ADMIN_TOKEN`.
-2. In **Nodes**, pick a template, choose **Fixture replay**, and save the node.
-3. Generate an enrollment. Run the **Local worker** command in the same checkout. The worker saves its credential under `var/worker`. You can restart it with `JAI_PANEL_URL` and `JAI_NODE_ID` after the first enrollment. Live workers also need `JAI_NODE_LIVE=1`.
+2. Open **Nodes → Create node**. Use the suggested name or enter a unique one. Pick a template and leave **Fixture replay** selected for a demo without model charges. Expand **Runtime tools** to customize the selection.
+3. Choose **Local command → Create & get command**. Copy the command and run it in the same checkout. Leave the terminal open. The panel switches to the worker details when it connects. The worker saves its credential under `var/worker`. You can restart it with `JAI_PANEL_URL` and `JAI_NODE_ID` after the first enrollment. Live workers also need `JAI_NODE_LIVE=1`.
 4. When the node is online, go to **Tickets** and submit a fixture. For example, choose the `eqeqeq` scenario. The first run downloads the pinned ESLint revision and installs its dependencies.
 5. Open **Details** on the verified job to review checks and download the draft PR body and patch. The guardrail fixture demonstrates a blocked job.
 
 ## Multiple workers
+
+Select **Add another node** to reuse the template with a fresh name. **Connect later → Save node** saves a profile without issuing a code. Resume from **Nodes → Set up**. When the selected agent supports both **Local command** and **Docker Compose**, switching methods on the connection screen reuses the same single-use code. Connect one worker per code.
 
 Create a separate node and enrollment for each machine. Use unique names and keep the credentials and data volumes separate. Open **Nodes → Dispatch** to see the waiting queue, routing mode and up to four workers per page. Select a worker to see its platform and missing tools. Animations follow the system reduced-motion setting.
 
@@ -32,7 +34,7 @@ Run these checks from the repository root after installing dependencies. Tests u
 | Command | Coverage |
 | --- | --- |
 | `npm test` | Routing, lease expiry, provider key rotation, spending limits and API checks |
-| `npm run fleet:web` | Chrome with simulated worker requests, five viewport widths, motion preferences and patch review. Set `FLEET_SHOTS` to an output directory for PNGs. |
+| `npm run fleet:web` | Chrome with simulated worker requests, node setup and enrollment, six viewport widths, motion preferences, patch review and SWE-bench reports. Set `FLEET_SHOTS` to an output directory for PNGs. |
 | `LLM_MODE=fixture SIE_ENABLED=0 GITHUB_MODE=local npm run verify` | Three ESLint fixes and a blocked policy violation |
 | `npm run fleet:pair` | Two local CLI workers run in parallel, then one takes over the interrupted ticket |
 | `npm run fleet:pair -- --nano` | Same test through `ssh nano` with reverse forwarding. Requires the FriendlyWrt Alpine installation under `/opt/deepseek-harness/alpine`, bubblewrap, user `jai` and its populated ESLint mirror and dependency cache. |

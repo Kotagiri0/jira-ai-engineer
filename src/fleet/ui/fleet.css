@@ -258,6 +258,63 @@ legend { font-weight: 560; font-size: 13px; padding-inline: 4px; }
 #tools-field label { display: flex; align-items: center; min-height: 32px; cursor: pointer; gap: 1px; }
 #tools-field input { flex-shrink: 0; }
 .runtime-tools legend { padding-inline: 3px; }
+
+/* Node configuration and enrollment */
+#editor[data-kind=node] { width: min(100%, 1030px); }
+.node-setup {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(290px, 35%);
+    gap: clamp(20px, 3vw, 36px); align-items: start;
+}
+.node-setup .builder-fields { gap: 18px; }
+.node-setup fieldset:not(.runtime-tools) { padding: 0; border: 0; }
+.node-setup legend { padding: 0; margin-bottom: 8px; }
+.node-setup .form-grid:has(#account-field[hidden]) { grid-template-columns: minmax(0, 1fr); }
+.node-templates > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+.setup-choice {
+    position: relative; display: flex; align-items: flex-start; gap: 10px; cursor: pointer;
+    background: var(--canvas); border: 1px solid var(--control); border-radius: 8px; padding: 14px;
+}
+.setup-choice:hover { border-color: var(--muted); }
+.setup-choice:has(:checked), .enrollment button[aria-pressed=true] {
+    background: var(--tint); border-color: var(--accent); color: var(--accent-hover);
+}
+.setup-choice span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.setup-choice svg { margin-top: 2px; color: var(--muted); }
+.setup-choice:has(:checked) svg { color: var(--accent); }
+.node-setup .setup-choice input[type=radio] {
+    order: 2; width: 15px; height: 15px; min-height: 0; margin: 2px 0 0;
+    padding: 0; flex: none; cursor: pointer; accent-color: var(--accent);
+}
+.node-templates .setup-choice { display: grid; grid-template-columns: 1fr auto; gap: 9px; padding: 12px; }
+.node-templates .setup-choice svg { width: 19px; height: 19px; margin: 0; }
+.node-templates .setup-choice span { order: 3; grid-column: 1 / -1; }
+#template-description { margin-top: 8px; }
+#agent-hint { margin-top: -10px; }
+.node-tools { border-top: 1px solid var(--rule); padding-top: 16px; }
+.node-tools summary { font-weight: 560; font-size: 13px; color: var(--ink); }
+.node-tools summary::marker { color: var(--accent); }
+#tool-summary { font-weight: 420; margin-left: 8px; color: var(--muted); overflow-wrap: anywhere; }
+.node-tools .runtime-tools { margin-top: 12px; }
+.connect-options { display: grid; gap: 14px; padding-left: clamp(18px, 2vw, 30px); border-left: 1px solid var(--rule); }
+.connect-options .setup-choice + .setup-choice { margin-top: 9px; }
+.connect-options small { display: block; font-size: 12px; font-weight: 420; margin-top: 3px; color: var(--muted); }
+.connect-options button.primary { min-height: 42px; }
+.enrollment-state { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+.enrollment-state > span + span { font-size: 13px; color: var(--muted); }
+.enrollment section { min-width: 0; border-block: 1px solid var(--rule); padding-block: 20px; }
+.enrollment section p { color: var(--muted); margin: 6px 0 12px; }
+.enrollment section details { margin: 12px 0 22px; }
+.enrollment .actions button { overflow-wrap: anywhere; }
+@media (max-width: 860px) {
+    .node-setup { grid-template-columns: minmax(0, 1fr); }
+    .connect-options { border: 0; padding: 0; }
+}
+@media (max-width: 510px) {
+    .node-templates > div { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+    .node-templates .setup-choice { display: flex; padding: 10px; }
+    .node-templates .setup-choice span { order: 1; }
+    .enrollment section button { max-width: 100%; overflow-wrap: anywhere; }
+}
 #template-description:empty { display: none; }
 
 .model-field { min-width: 0; }

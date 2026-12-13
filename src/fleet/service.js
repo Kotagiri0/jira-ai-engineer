@@ -253,7 +253,8 @@ export class FleetService {
                 const code = token();
                 node.pairing = { hash: digest(code), expiresAt: Date.now() + 30 * 60_000 };
                 const workerKey = Boolean(data.accounts.find(account => account.id === node.accountId)?.workerKey);
-                return { code, localUrl: panelUrl, compose: composeFor(node, workerUrl, code, workerKey), id: node.id, agent: node.agent, workerKey };
+                return { code, expiresAt: node.pairing.expiresAt, localUrl: panelUrl,
+                    compose: composeFor(node, workerUrl, code, workerKey), id: node.id, agent: node.agent, workerKey };
             }
             if (action === "pause") {
                 node.paused = !node.paused;
